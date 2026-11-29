@@ -43,6 +43,19 @@ import jakarta.transaction.TransactionManager;
  * up from the Context pipeline would leave all of those uncovered and would also pre-empt an
  * application that completes its transaction in {@code requestDestroyed}.
  *
+ * The cleanup runs with the web application class loader bound, so that the
+ * {@link jakarta.transaction.Synchronization#afterCompletion(int)} callbacks a rollback triggers
+ * see the same thread context class loader the request did. The CDI request context is already
+ * gone at that point though.
+ *
+ * {@link OpenEJBSecurityListener#onComplete} (and onError/onTimeout) calls this too, for an
+ * asynchronous request whose completion is processed on a thread that never passes through the
+ * Host pipeline, e.g. when {@code AsyncContext.complete()} is called from a non container
+ * thread. On that path the guarantee above does not hold: Tomcat fires
+ * {@link jakarta.servlet.AsyncListener#onComplete} before {@code requestDestroyed}, and no
+ * valve runs after the latter, so a transaction an asynchronous request leaves for
+ * {@code requestDestroyed} to complete is rolled back before it gets the chance.
+ *
  * @see <a href="https://issues.apache.org/jira/browse/TOMEE-4652">TOMEE-4652</a>
  */
 public final class TransactionCleanup {
@@ -64,8 +77,18 @@ public final class TransactionCleanup {
 
         try {
             final Transaction transaction = transactionManager.getTransaction();
-            if (transaction != null && transaction.getStatus() != Status.STATUS_NO_TRANSACTION) {
-                rollback(transactionManager, transaction);
+            if (transaction != null) {
+                if (transaction.getStatus() == Status.STATUS_NO_TRANSACTION) {
+                    // already completed through Transaction.commit()/rollback(), which unlike the
+                    // TransactionManager methods leave the transaction associated with the thread
+                    LOGGER.debug("Request ended with an already completed transaction " + transaction
+                        + ", unassociating it from this thread");
+                    transactionManager.suspend();
+                } else {
+                    LOGGER.warning("Request ended with an active transaction " + transaction
+                        + ", rolling it back to avoid leaking it to the next request on this thread");
+                    transactionManager.rollback();
+                }
             }
         } catch (final Throwable t) {
             LOGGER.error("Failed to roll back the transaction left over by this request", t);
@@ -78,21 +101,6 @@ public final class TransactionCleanup {
         }
 
         resetTimeout(transactionManager);
-    }
-
-    private static void rollback(final TransactionManager transactionManager, final Transaction transaction)
-        throws Exception {
-        // a transaction the reaper already finished is not a leak the application can be blamed
-        // for, so unassociate it just the same but don't shout about it
-        final int status = transaction.getStatus();
-        if (status == Status.STATUS_ROLLEDBACK || status == Status.STATUS_ROLLING_BACK) {
-            LOGGER.debug("Request ended with an already rolled back transaction " + transaction
-                + ", unassociating it from this thread");
-        } else {
-            LOGGER.warning("Request ended with an active transaction " + transaction
-                + ", rolling it back to avoid leaking it to the next request on this thread");
-        }
-        transactionManager.rollback();
     }
 
     private static void resetTimeout(final TransactionManager transactionManager) {

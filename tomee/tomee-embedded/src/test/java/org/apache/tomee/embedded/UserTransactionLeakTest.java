@@ -67,7 +67,9 @@ public class UserTransactionLeakTest {
             assertEquals("both requests must share the exec thread for this test to mean anything",
                     threadOf(leaker), threadOf(victim));
 
-            assertEquals("STATUS_NO_TRANSACTION", victim.substring(0, victim.indexOf(" on ")));
+            final int marker = victim.indexOf(" on ");
+            assertTrue("unexpected response: " + victim, marker > 0);
+            assertEquals("STATUS_NO_TRANSACTION", victim.substring(0, marker));
 
             // and must still be able to run a transaction of its own, with the container default
             // timeout rather than the 120s the leaker set on this thread
