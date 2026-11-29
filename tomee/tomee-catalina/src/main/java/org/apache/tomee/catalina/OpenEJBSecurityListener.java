@@ -16,6 +16,7 @@
  */
 package org.apache.tomee.catalina;
 
+import org.apache.catalina.Context;
 import org.apache.catalina.LifecycleException;
 import org.apache.catalina.connector.Request;
 import org.apache.catalina.connector.Response;
@@ -64,7 +65,11 @@ public class OpenEJBSecurityListener implements AsyncListener {
         try {
             exit();
         } finally {
-            requests.remove();
+            try {
+                requests.remove();
+            } finally {
+                TransactionCleanup.clean();
+            }
         }
     }
 
@@ -96,7 +101,23 @@ public class OpenEJBSecurityListener implements AsyncListener {
             try {
                 getNext().invoke(request, response);
             } finally {
-                requests.remove();
+                try {
+                    requests.remove();
+                } finally {
+                    // on the Host pipeline, so this wraps requestDestroyed and the error page
+                    // handling in StandardHostValve too, see TransactionCleanup. StandardHostValve
+                    // has unbound the webapp class loader by now, so bind it again for the
+                    // afterCompletion callbacks a rollback runs
+                    final Context context = request.getContext();
+                    final ClassLoader old = context == null ? null : context.bind(null);
+                    try {
+                        TransactionCleanup.clean();
+                    } finally {
+                        if (context != null) {
+                            context.unbind(old);
+                        }
+                    }
+                }
             }
         }
     }
