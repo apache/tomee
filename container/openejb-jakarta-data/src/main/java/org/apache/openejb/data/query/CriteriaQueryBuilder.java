@@ -22,6 +22,7 @@ import jakarta.data.page.PageRequest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +36,10 @@ public final class CriteriaQueryBuilder {
      */
     private static final Pattern VALID_SORT_PROPERTY =
         Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
+
+    private static final Pattern ORDER_BY = Pattern.compile("\\bORDER\\s+BY\\b", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern STRING_LITERAL = Pattern.compile("'(?:[^']|'')*'");
 
     private CriteriaQueryBuilder() {
     }
@@ -242,35 +247,87 @@ public final class CriteriaQueryBuilder {
         return value;
     }
 
-    @SuppressWarnings("unchecked")
     private static String appendDynamicSort(final String jpql, final Object[] args) {
+        return appendSorts(jpql, "e", dynamicSorts(args));
+    }
+
+    /**
+     * Collects the dynamic sort criteria of a repository method invocation in the order of the
+     * parameters: a {@link Sort}, the sorts of an {@link jakarta.data.Order} and the elements of a
+     * {@code Sort...} array. A {@link PageRequest} carries no sort criteria in Jakarta Data 1.0.
+     */
+    public static List<Sort<?>> dynamicSorts(final Object[] args) {
         if (args == null) {
-            return jpql;
+            return List.of();
         }
-        final List<String> sortClauses = new java.util.ArrayList<>();
+        final List<Sort<?>> sorts = new ArrayList<>();
         for (final Object arg : args) {
             if (arg instanceof Sort<?> sort) {
-                sortClauses.add("e." + validateSortProperty(sort.property()) + (sort.isAscending() ? " ASC" : " DESC"));
+                sorts.add(sort);
             } else if (arg instanceof jakarta.data.Order<?> order) {
-                for (final Object s : order.sorts()) {
-                    final Sort<?> sort = (Sort<?>) s;
-                    sortClauses.add("e." + validateSortProperty(sort.property()) + (sort.isAscending() ? " ASC" : " DESC"));
+                for (final Sort<?> sort : order.sorts()) {
+                    sorts.add(sort);
+                }
+            } else if (arg instanceof Sort<?>[] array) {
+                for (final Sort<?> sort : array) {
+                    if (sort == null) {
+                        throw new NullPointerException("A Sort of the sort criteria array is null");
+                    }
+                    sorts.add(sort);
                 }
             }
         }
-        if (sortClauses.isEmpty()) {
+        return sorts;
+    }
+
+    /**
+     * Appends dynamic sort criteria to a query. The sort criteria come after any ORDER BY of the
+     * query itself, so a static sort (an OrderBy in the method name, {@code @OrderBy} or the ORDER BY
+     * of a {@code @Query}) takes precedence over them.
+     *
+     * @param jpql  the query
+     * @param alias the identification variable of the entity, or {@code null} or empty to leave
+     *              the sort properties unqualified
+     * @param sorts the dynamic sort criteria
+     * @return the query with the sort criteria appended
+     */
+    public static String appendSorts(final String jpql, final String alias, final List<Sort<?>> sorts) {
+        if (sorts.isEmpty()) {
             return jpql;
         }
-        // Dynamic sort overrides any static ORDER BY in the cached JPQL
-        final String upperJpql = jpql.toUpperCase();
-        final String baseJpql;
-        final int orderByIdx = upperJpql.lastIndexOf("ORDER BY");
-        if (orderByIdx > 0) {
-            baseJpql = jpql.substring(0, orderByIdx).stripTrailing();
-        } else {
-            baseJpql = jpql;
+        final StringBuilder result = new StringBuilder(jpql.stripTrailing());
+        result.append(hasOrderBy(jpql) ? ", " : " ORDER BY ");
+        for (int i = 0; i < sorts.size(); i++) {
+            if (i > 0) {
+                result.append(", ");
+            }
+            appendSortExpression(result, alias, sorts.get(i).property(), sorts.get(i).ignoreCase(),
+                sorts.get(i).isAscending());
         }
-        return baseJpql + " ORDER BY " + String.join(", ", sortClauses);
+        return result.toString();
+    }
+
+    /**
+     * Appends one sort item, {@code [LOWER(]alias.property[)] ASC|DESC}.
+     */
+    static void appendSortExpression(final StringBuilder jpql, final String alias, final String property,
+                                     final boolean ignoreCase, final boolean ascending) {
+        final String path = alias == null || alias.isEmpty()
+            ? validateSortProperty(property)
+            : alias + "." + validateSortProperty(property);
+        if (ignoreCase) {
+            jpql.append("LOWER(").append(path).append(')');
+        } else {
+            jpql.append(path);
+        }
+        jpql.append(ascending ? " ASC" : " DESC");
+    }
+
+    /**
+     * Whether the query has an ORDER BY clause outside of its string literals.
+     */
+    static boolean hasOrderBy(final String jpql) {
+        return ORDER_BY.matcher(STRING_LITERAL.matcher(jpql).replaceAll("''")).find();
     }
 
     /**
@@ -287,6 +344,7 @@ public final class CriteriaQueryBuilder {
     static boolean isSpecialParameter(final Class<?> type) {
         return jakarta.data.Limit.class.isAssignableFrom(type)
             || jakarta.data.Sort.class.isAssignableFrom(type)
+            || type.isArray() && jakarta.data.Sort.class.isAssignableFrom(type.getComponentType())
             || jakarta.data.Order.class.isAssignableFrom(type)
             || jakarta.data.page.PageRequest.class.isAssignableFrom(type);
     }

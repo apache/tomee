@@ -16,6 +16,7 @@
  */
 package org.apache.openejb.data.query;
 
+import jakarta.data.Sort;
 import jakarta.data.repository.Param;
 import jakarta.data.repository.Query;
 import jakarta.persistence.EntityManager;
@@ -26,6 +27,7 @@ import java.lang.reflect.Parameter;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -33,6 +35,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class AnnotatedQueryExecutor {
+
+    private static final Pattern FROM_ENTITY =
+        Pattern.compile("\\bFROM\\s+[\\w$.]+(?:\\s+(?:AS\\s+)?([\\w$]+))?", Pattern.CASE_INSENSITIVE);
+
+    private static final Set<String> CLAUSE_KEYWORDS = Set.of("WHERE", "ORDER", "GROUP", "HAVING", "JOIN",
+        "LEFT", "INNER", "OUTER", "FETCH");
 
     private AnnotatedQueryExecutor() {
     }
@@ -52,7 +60,7 @@ public final class AnnotatedQueryExecutor {
      */
     public static Object execute(final EntityManager em, final Method method, final Object[] args,
                                   final String jpql) {
-        final jakarta.persistence.Query query = em.createQuery(jpql);
+        final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
 
         // Bind parameters
         if (args != null) {
@@ -74,6 +82,35 @@ public final class AnnotatedQueryExecutor {
         CriteriaQueryBuilder.applyPagination(query, args);
 
         return adaptResult(method, query);
+    }
+
+    /**
+     * Appends the Sort, Order and Sort... parameters of the invocation after the ORDER BY of the query.
+     */
+    static String applySorts(final String jpql, final Object[] args) {
+        final List<Sort<?>> sorts = CriteriaQueryBuilder.dynamicSorts(args);
+        if (sorts.isEmpty()) {
+            return jpql;
+        }
+        final String upper = jpql.stripLeading().toUpperCase(Locale.ROOT);
+        if (upper.startsWith("UPDATE") || upper.startsWith("DELETE")) {
+            throw new UnsupportedOperationException("Sort criteria cannot be applied to the update or delete query "
+                + jpql);
+        }
+        return CriteriaQueryBuilder.appendSorts(jpql, entityAlias(jpql), sorts);
+    }
+
+    /**
+     * Returns the identification variable of the entity of the (first) FROM clause, or {@code null}
+     * when the entity has none, in which case sort properties are left unqualified.
+     */
+    static String entityAlias(final String jpql) {
+        final Matcher matcher = FROM_ENTITY.matcher(jpql);
+        if (!matcher.find() || matcher.group(1) == null) {
+            return null;
+        }
+        final String alias = matcher.group(1);
+        return CLAUSE_KEYWORDS.contains(alias.toUpperCase(Locale.ROOT)) ? null : alias;
     }
 
     @SuppressWarnings("unchecked")

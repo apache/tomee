@@ -21,8 +21,11 @@ import jakarta.data.Order;
 import jakarta.data.Sort;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
+import jakarta.data.repository.By;
 import jakarta.data.repository.CrudRepository;
+import jakarta.data.repository.Find;
 import jakarta.data.repository.OrderBy;
+import jakarta.data.repository.Query;
 import jakarta.data.repository.Repository;
 import org.apache.openejb.data.test.entity.Task;
 
@@ -115,4 +118,25 @@ public interface TaskRepository extends CrudRepository<Task, Long> {
     List<Task> findByTitleIgnoreCaseNotStartsWith(String prefix);
 
     List<Task> findByTitleIgnoreCaseNotIn(List<String> titles);
+
+    // Static sort first, then dynamic sorts
+    List<Task> findByCompletedFalseOrderByPriorityAsc(Order<Task> order);
+
+    Page<Task> findByCompletedFalseOrderByCompletedAsc(PageRequest pageRequest, Order<Task> order);
+
+    List<Task> findByPriorityLessThanEqual(int max, Sort<?>... sorts);
+
+    @Find
+    @OrderBy("completed")
+    List<Task> withDescription(@By("description") String description, Order<Task> order);
+
+    @Find
+    Page<Task> pageWithDescription(@By("description") String description, PageRequest pageRequest,
+                                   Sort<?>... sorts);
+
+    @Query("SELECT t FROM Task t WHERE t.priority <= ?1 ORDER BY t.completed DESC")
+    List<Task> upToPriority(int max, Sort<?>... sorts);
+
+    @Query("WHERE description = ?1")
+    List<Task> describedAs(String description, Order<Task> order);
 }

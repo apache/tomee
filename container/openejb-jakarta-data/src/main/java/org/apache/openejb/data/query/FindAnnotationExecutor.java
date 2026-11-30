@@ -16,6 +16,9 @@
  */
 package org.apache.openejb.data.query;
 
+import jakarta.data.page.Page;
+import jakarta.data.page.PageRequest;
+import jakarta.data.page.impl.PageRecord;
 import jakarta.data.repository.By;
 import jakarta.data.repository.OrderBy;
 import jakarta.persistence.EntityManager;
@@ -65,8 +68,8 @@ public final class FindAnnotationExecutor {
                 if (i > 0) {
                     jpql.append(", ");
                 }
-                jpql.append("e.").append(orderBys[i].value())
-                    .append(orderBys[i].descending() ? " DESC" : " ASC");
+                CriteriaQueryBuilder.appendSortExpression(jpql, "e", orderBys[i].value(),
+                    orderBys[i].ignoreCase(), !orderBys[i].descending());
             }
         }
 
@@ -78,9 +81,24 @@ public final class FindAnnotationExecutor {
      */
     public static <T> Object execute(final EntityManager em, final Method method, final Object[] args,
                                      final Class<T> entityClass, final String jpql) {
-        final TypedQuery<T> query = em.createQuery(jpql, entityClass);
+        // Sort, Order and Sort... parameters come after the @OrderBy sort criteria
+        final String sortedJpql = CriteriaQueryBuilder.appendSorts(jpql, "e", CriteriaQueryBuilder.dynamicSorts(args));
+        final TypedQuery<T> query = em.createQuery(sortedJpql, entityClass);
+        bindParameters(query, method, args);
 
-        // Bind parameters
+        CriteriaQueryBuilder.applyPagination(query, args);
+
+        if (Page.class.isAssignableFrom(method.getReturnType())) {
+            final TypedQuery<Long> countQuery = em.createQuery(buildCountJpql(jpql), Long.class);
+            bindParameters(countQuery, method, args);
+            return new PageRecord<>(pageRequest(args), query.getResultList(), countQuery.getSingleResult());
+        }
+
+        return adaptResult(method, query);
+    }
+
+    private static void bindParameters(final jakarta.persistence.Query query, final Method method,
+                                       final Object[] args) {
         final Parameter[] parameters = method.getParameters();
         for (int i = 0; i < parameters.length; i++) {
             if (CriteriaQueryBuilder.isSpecialParameter(parameters[i].getType())) {
@@ -88,10 +106,26 @@ public final class FindAnnotationExecutor {
             }
             query.setParameter("p" + i, args[i]);
         }
+    }
 
-        CriteriaQueryBuilder.applyPagination(query, args);
+    /**
+     * Turns the (cached) find query into the query that counts its results.
+     */
+    static String buildCountJpql(final String jpql) {
+        final int orderBy = jpql.indexOf(" ORDER BY ");
+        final String unsorted = orderBy < 0 ? jpql : jpql.substring(0, orderBy);
+        return "SELECT COUNT(e)" + unsorted.substring("SELECT e".length());
+    }
 
-        return adaptResult(method, query);
+    private static PageRequest pageRequest(final Object[] args) {
+        if (args != null) {
+            for (final Object arg : args) {
+                if (arg instanceof PageRequest pageRequest) {
+                    return pageRequest;
+                }
+            }
+        }
+        return PageRequest.ofPage(1);
     }
 
     @SuppressWarnings("unchecked")

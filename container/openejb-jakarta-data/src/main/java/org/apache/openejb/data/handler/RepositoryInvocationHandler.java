@@ -363,7 +363,8 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     }
 
     private Object handleFindAll(final EntityManager em, final Method method, final Object[] args) {
-        final TypedQuery<Object> query = em.createQuery(findAllJpql, Object.class);
+        final String jpql = CriteriaQueryBuilder.appendSorts(findAllJpql, "e", CriteriaQueryBuilder.dynamicSorts(args));
+        final TypedQuery<Object> query = em.createQuery(jpql, Object.class);
         CriteriaQueryBuilder.applyPagination(query, args);
 
         final List<Object> results = query.getResultList();
