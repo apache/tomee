@@ -17,6 +17,8 @@
 
 package org.apache.openejb.server.cxf.rs;
 
+import jakarta.ws.rs.ConstrainedTo;
+import jakarta.ws.rs.RuntimeType;
 import jakarta.ws.rs.container.DynamicFeature;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.Application;
@@ -27,11 +29,13 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,10 +134,11 @@ public class ServiceLoaderProviderDiscoveryTest {
     }
 
     /**
-     * A single unusable entry must not discard the remaining providers declared for the same SPI.
+     * An entry that cannot be loaded or instantiated must not discard the remaining providers
+     * declared for the same SPI.
      */
     @Test
-    public void brokenEntryDoesNotDiscardTheOthers() throws Exception {
+    public void unloadableEntryDoesNotDiscardTheOthers() throws Exception {
         final List<Object> providers = new ArrayList<>();
         CxfRsHttpListener.addServiceLoaderProviders(providers, classLoaderDeclaringNames(
                 singletonMap(Feature.class, asList(
@@ -146,6 +151,56 @@ public class ServiceLoaderProviderDiscoveryTest {
     }
 
     /**
+     * The JDK parses a descriptor file as a whole, so a malformed line drops every entry of that
+     * file - including the valid ones. Descriptors of the other SPI are unaffected.
+     */
+    @Test
+    public void malformedLineDropsItsWholeDescriptor() throws Exception {
+        final Map<Class<?>, List<String>> perSpi = new LinkedHashMap<>();
+        perSpi.put(Feature.class, asList(AFeature.class.getName(), "not a class name"));
+        perSpi.put(DynamicFeature.class, asList(ADynamicFeature.class.getName()));
+
+        final List<Object> providers = new ArrayList<>();
+        CxfRsHttpListener.addServiceLoaderProviders(providers, classLoaderDeclaringNames(perSpi));
+
+        assertEquals(1, providers.size());
+        assertTrue(providers.get(0) instanceof ADynamicFeature);
+    }
+
+    /**
+     * Features the application did not register itself are skipped when constrained to the
+     * client, instead of failing the deployment through openejb.jaxrs.fail-on-constrainedto.
+     */
+    @Test
+    public void clientFeatureIsSkipped() throws Exception {
+        final List<Object> providers = new ArrayList<>();
+        CxfRsHttpListener.addServiceLoaderProviders(providers,
+                classLoaderDeclaring(ClientFeature.class, AFeature.class));
+
+        assertEquals(1, providers.size());
+        assertTrue(providers.get(0) instanceof AFeature);
+    }
+
+    /**
+     * When the descriptors can't even be listed the JDK iterator does not advance, so the lookup
+     * has to give up instead of retrying forever.
+     */
+    @Test(timeout = 10000)
+    public void unreadableDescriptorsDoNotHang() {
+        final ClassLoader loader = new ClassLoader(ServiceLoaderProviderDiscoveryTest.class.getClassLoader()) {
+            @Override
+            public Enumeration<URL> getResources(final String name) throws IOException {
+                throw new IOException("can't list " + name);
+            }
+        };
+
+        final List<Object> providers = new ArrayList<>();
+        CxfRsHttpListener.addServiceLoaderProviders(providers, loader);
+
+        assertTrue(providers.isEmpty());
+    }
+
+    /**
      * The spec disables service loading when the Application maps jakarta.ws.rs.loadServices
      * to Boolean.FALSE.
      */
@@ -153,6 +208,16 @@ public class ServiceLoaderProviderDiscoveryTest {
     public void serviceLoadingCanBeDisabledByTheApplication() {
         assertFalse(CxfRsHttpListener.isServiceLoadingEnabled(
                 new ConfigurableApplication(singletonMap("jakarta.ws.rs.loadServices", Boolean.FALSE))));
+    }
+
+    @Test
+    public void serviceLoadingCanBeDisabledWithAString() {
+        assertFalse(CxfRsHttpListener.isServiceLoadingEnabled(
+                new ConfigurableApplication(singletonMap("jakarta.ws.rs.loadServices", "false"))));
+        assertFalse(CxfRsHttpListener.isServiceLoadingEnabled(
+                new ConfigurableApplication(singletonMap("jakarta.ws.rs.loadServices", "FALSE"))));
+        assertTrue(CxfRsHttpListener.isServiceLoadingEnabled(
+                new ConfigurableApplication(singletonMap("jakarta.ws.rs.loadServices", "true"))));
     }
 
     @Test
@@ -183,6 +248,14 @@ public class ServiceLoaderProviderDiscoveryTest {
             throw new IllegalStateException("should be skipped, not fatal");
         }
 
+        @Override
+        public boolean configure(final FeatureContext context) {
+            return true;
+        }
+    }
+
+    @ConstrainedTo(RuntimeType.CLIENT)
+    public static class ClientFeature implements Feature {
         @Override
         public boolean configure(final FeatureContext context) {
             return true;

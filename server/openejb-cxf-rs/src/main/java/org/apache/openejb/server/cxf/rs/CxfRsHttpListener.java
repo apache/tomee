@@ -1247,15 +1247,21 @@ public class CxfRsHttpListener implements RsHttpListener {
 
     /**
      * Service loading is enabled unless the Application subclass maps
-     * {@code jakarta.ws.rs.loadServices} to {@link Boolean#FALSE}, see the "Services" section of
-     * the Jakarta RESTful Web Services specification (Providers / Lifecycle and Environment).
+     * {@code jakarta.ws.rs.loadServices} to {@link Boolean#FALSE} (or the string {@code "false"}),
+     * see the "Services" section of the Jakarta RESTful Web Services specification
+     * (Providers / Lifecycle and Environment).
      */
     static boolean isServiceLoadingEnabled(final Application application) {
         if (application == null) {
             return true;
         }
         final Map<String, Object> properties = application.getProperties();
-        return properties == null || !Boolean.FALSE.equals(properties.get(LOAD_SERVICES_PROPERTY));
+        if (properties == null) {
+            return true;
+        }
+        final Object loadServices = properties.get(LOAD_SERVICES_PROPERTY);
+        return !Boolean.FALSE.equals(loadServices)
+                && !(loadServices instanceof String && "false".equalsIgnoreCase(((String) loadServices).trim()));
     }
 
     /**
@@ -1270,8 +1276,9 @@ public class CxfRsHttpListener implements RsHttpListener {
      */
     static void addServiceLoaderProviders(final Collection<Object> additionalProviders, final ClassLoader loader) {
         for (final Class<?> spi : asList(jakarta.ws.rs.core.Feature.class, DynamicFeature.class)) {
-            // a single broken entry must not discard the remaining providers of this type,
-            // so failures are caught per entry instead of around the whole iteration
+            // an entry that cannot be loaded or instantiated must not discard the remaining providers
+            // of this type, so failures are caught per entry instead of around the whole iteration.
+            // The JDK parses a descriptor file as a whole though: a malformed line drops that entire file.
             final Iterator<?> it = ServiceLoader.load(spi, loader).iterator();
             while (true) {
                 final Object impl;
@@ -1282,6 +1289,11 @@ public class CxfRsHttpListener implements RsHttpListener {
                     impl = it.next();
                 } catch (final ServiceConfigurationError | LinkageError e) {
                     LOGGER.warning("Can't load a " + spi.getName() + " implementation from META-INF/services", e);
+                    if (e.getCause() instanceof IOException) {
+                        // the descriptors themselves can't be read (e.g. getResources failed): the iterator
+                        // does not advance in that case, so retrying would loop forever
+                        break;
+                    }
                     continue;
                 }
 
@@ -1289,8 +1301,14 @@ public class CxfRsHttpListener implements RsHttpListener {
                 if (alreadyRegistered(additionalProviders, implClass)) {
                     continue;
                 }
+                final ConstrainedTo constrainedTo = implClass.getAnnotation(ConstrainedTo.class);
+                if (constrainedTo != null && constrainedTo.value() != RuntimeType.SERVER) {
+                    // skipped here, the application did not ask for it so openejb.jaxrs.fail-on-constrainedto does not apply
+                    LOGGER.warning(implClass.getName() + " found in META-INF/services is not a SERVER provider, ignoring");
+                    continue;
+                }
                 additionalProviders.add(impl);
-                LOGGER.info("Registered " + spi.getSimpleName() + " " + implClass.getName() + " found in META-INF/services");
+                LOGGER.debug("Registered " + spi.getSimpleName() + " " + implClass.getName() + " found in META-INF/services");
             }
         }
     }
