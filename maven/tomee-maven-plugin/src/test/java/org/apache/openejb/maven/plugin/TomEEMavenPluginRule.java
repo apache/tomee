@@ -196,8 +196,12 @@ public class TomEEMavenPluginRule implements MethodRule {
             tomEEMojo.settings = new Settings();
         }
         tomEEMojo.settings.setOffline(true);
-        if (tomEEMojo.settings.getLocalRepository() == null || "".equals(tomEEMojo.settings.getLocalRepository())) {
-            tomEEMojo.settings.setLocalRepository(System.getProperty("openejb.m2.home", System.getProperty("user.home") + "/.m2/repository"));
+        // like Maven itself, an explicit maven.repo.local (the CI pipeline hands one to the test JVMs) wins over settings.xml
+        final String localRepository = System.getProperty("openejb.m2.home", System.getProperty("maven.repo.local"));
+        if (localRepository != null && !localRepository.isEmpty()) {
+            tomEEMojo.settings.setLocalRepository(localRepository);
+        } else if (tomEEMojo.settings.getLocalRepository() == null || "".equals(tomEEMojo.settings.getLocalRepository())) {
+            tomEEMojo.settings.setLocalRepository(System.getProperty("user.home") + "/.m2/repository");
         }
 
         // we don't deploy anything by default
