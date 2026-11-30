@@ -20,10 +20,16 @@ import org.jboss.arquillian.container.test.spi.client.deployment.ApplicationArch
 import org.jboss.arquillian.test.spi.TestClass;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ArchivePath;
+import org.jboss.shrinkwrap.api.Node;
+import org.jboss.shrinkwrap.api.asset.ArchiveAsset;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 
+import java.io.IOException;
+import java.net.JarURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -112,29 +118,72 @@ public class DataTCKArchiveProcessor implements ApplicationArchiveProcessor {
      */
     private static List<String> findEntityClasses(final Archive<?> archive) {
         final List<String> entityClasses = new ArrayList<>();
-        for (final Map.Entry<ArchivePath, ?> entry : archive.getContent().entrySet()) {
+        for (final Map.Entry<ArchivePath, Node> entry : archive.getContent().entrySet()) {
             final String path = entry.getKey().get();
             if (path.endsWith(".class") && path.startsWith("/WEB-INF/classes/")) {
-                final String className = path
-                    .substring("/WEB-INF/classes/".length(), path.length() - ".class".length())
-                    .replace('/', '.');
-                try {
-                    final Class<?> clazz = Thread.currentThread().getContextClassLoader().loadClass(className);
-                    if (clazz.isAnnotationPresent(jakarta.persistence.Entity.class)) {
-                        entityClasses.add(className);
+                addIfEntity(path.substring("/WEB-INF/classes/".length()), entityClasses);
+            } else if (path.startsWith("/WEB-INF/lib/") && entry.getValue().getAsset() instanceof ArchiveAsset) {
+                // the TCK entities (e.g. NaturalNumber) come in a library jar
+                final Archive<?> lib = ((ArchiveAsset) entry.getValue().getAsset()).getArchive();
+                for (final ArchivePath libPath : lib.getContent().keySet()) {
+                    if (libPath.get().endsWith(".class")) {
+                        addIfEntity(libPath.get().substring(1), entityClasses);
                     }
-                } catch (final ClassNotFoundException | NoClassDefFoundError ignored) {
-                    // skip
                 }
             }
         }
+        // The TCK framework entities (e.g. NaturalNumber) reach the deployment through the TCK's
+        // auxiliary archive, which Arquillian adds after this processor runs, so list them from the
+        // TCK jar on the test classpath.
+        for (final String classFile : frameworkClassFiles()) {
+            addIfEntity(classFile, entityClasses);
+        }
         return entityClasses;
+    }
+
+    private static List<String> frameworkClassFiles() {
+        final String framework = "ee/jakarta/tck/data/framework/";
+        final List<String> classFiles = new ArrayList<>();
+        try {
+            for (final URL url : Collections.list(Thread.currentThread().getContextClassLoader().getResources(framework))) {
+                if ("jar".equals(url.getProtocol())) {
+                    final JarURLConnection connection = (JarURLConnection) url.openConnection();
+                    connection.setUseCaches(false); // closing a cached JarFile would close the class loader's copy
+                    try (java.util.jar.JarFile jar = connection.getJarFile()) {
+                        Collections.list(jar.entries()).stream()
+                            .map(java.util.jar.JarEntry::getName)
+                            .filter(name -> name.startsWith(framework) && name.endsWith(".class"))
+                            .forEach(classFiles::add);
+                    }
+                }
+            }
+        } catch (final IOException e) {
+            throw new IllegalStateException("Cannot list the Jakarta Data TCK framework classes", e);
+        }
+        return classFiles;
+    }
+
+    private static void addIfEntity(final String classFile, final List<String> entityClasses) {
+        final String className = classFile.substring(0, classFile.length() - ".class".length()).replace('/', '.');
+        try {
+            final Class<?> clazz = Thread.currentThread().getContextClassLoader().loadClass(className);
+            if (clazz.isAnnotationPresent(jakarta.persistence.Entity.class) && !entityClasses.contains(className)) {
+                entityClasses.add(className);
+            }
+        } catch (final ClassNotFoundException | NoClassDefFoundError e) {
+            // not loadable on the client side, not an entity we can list
+        }
     }
 
     @Override
     public void process(final Archive<?> archive, final TestClass testClass) {
         if (archive instanceof WebArchive) {
             final WebArchive war = (WebArchive) archive;
+
+            // The TCK deploys only a few classes of the test's package; add the whole package so
+            // the repositories and entities the test methods use are there and the methods really
+            // run inside the container (otherwise CDI cannot resolve them and JUnit reports passes)
+            war.addPackage(testClass.getJavaClass().getPackage());
 
             // Add persistence.xml if not already present
             if (!archive.contains("WEB-INF/classes/META-INF/persistence.xml")) {
