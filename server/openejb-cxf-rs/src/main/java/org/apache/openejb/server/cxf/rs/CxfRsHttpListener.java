@@ -113,6 +113,7 @@ import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.RuntimeType;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.client.ClientRequestFilter;
+import jakarta.ws.rs.container.DynamicFeature;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
@@ -139,6 +140,8 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
@@ -156,6 +159,8 @@ public class CxfRsHttpListener implements RsHttpListener {
     public static final String PROVIDERS_KEY = CXF_JAXRS_PREFIX + "providers";
     public static final String STATIC_SUB_RESOURCE_RESOLUTION_KEY = "staticSubresourceResolution";
     public static final String RESOURCE_COMPARATOR_KEY = CXF_JAXRS_PREFIX + "resourceComparator";
+    // spec defined, see the "Services" section of the Jakarta RESTful Web Services specification
+    private static final String LOAD_SERVICES_PROPERTY = "jakarta.ws.rs.loadServices";
 
     private static final String GLOBAL_PROVIDERS = SystemInstance.get().getProperty(PROVIDERS_KEY);
     public static final boolean TRY_STATIC_RESOURCES = "true".equalsIgnoreCase(SystemInstance.get().getProperty("openejb.jaxrs.static-first", "true"));
@@ -1205,6 +1210,10 @@ public class CxfRsHttpListener implements RsHttpListener {
             }
         }
 
+        if (!ignoreAutoProviders && isServiceLoadingEnabled(application)) {
+            addServiceLoaderProviders(additionalProviders, Thread.currentThread().getContextClassLoader());
+        }
+
         List<Object> providers = null;
         if (providersConfig != null) {
             providers = ServiceInfos.resolve(services, providersConfig.toArray(new String[providersConfig.size()]), OpenEJBProviderFactory.INSTANCE);
@@ -1234,6 +1243,83 @@ public class CxfRsHttpListener implements RsHttpListener {
         if (!providers.isEmpty()) {
             factory.setProviders(providers);
         }
+    }
+
+    /**
+     * Service loading is enabled unless the Application subclass maps
+     * {@code jakarta.ws.rs.loadServices} to {@link Boolean#FALSE} (or the string {@code "false"}),
+     * see the "Services" section of the Jakarta RESTful Web Services specification
+     * (Providers / Lifecycle and Environment).
+     */
+    static boolean isServiceLoadingEnabled(final Application application) {
+        if (application == null) {
+            return true;
+        }
+        final Map<String, Object> properties = application.getProperties();
+        if (properties == null) {
+            return true;
+        }
+        final Object loadServices = properties.get(LOAD_SERVICES_PROPERTY);
+        return !Boolean.FALSE.equals(loadServices)
+                && !(loadServices instanceof String && "false".equalsIgnoreCase(((String) loadServices).trim()));
+    }
+
+    /**
+     * REST 3.1 requires Feature and DynamicFeature implementations declared in
+     * META-INF/services to be picked up through the JDK ServiceLoader at deploy time.
+     *
+     * CXF does not implement this lookup itself - it relies on the container to hand it the
+     * already resolved providers, which is why the CXF TCK run stays green on GlassFish. TomEE
+     * builds the provider list on its own, so without this scan such features never register.
+     *
+     * @see <a href="https://issues.apache.org/jira/browse/TOMEE-4643">TOMEE-4643</a>
+     */
+    static void addServiceLoaderProviders(final Collection<Object> additionalProviders, final ClassLoader loader) {
+        for (final Class<?> spi : asList(jakarta.ws.rs.core.Feature.class, DynamicFeature.class)) {
+            // an entry that cannot be loaded or instantiated must not discard the remaining providers
+            // of this type, so failures are caught per entry instead of around the whole iteration.
+            // The JDK parses a descriptor file as a whole though: a malformed line drops that entire file.
+            final Iterator<?> it = ServiceLoader.load(spi, loader).iterator();
+            while (true) {
+                final Object impl;
+                try {
+                    if (!it.hasNext()) {
+                        break;
+                    }
+                    impl = it.next();
+                } catch (final ServiceConfigurationError | LinkageError e) {
+                    LOGGER.warning("Can't load a " + spi.getName() + " implementation from META-INF/services", e);
+                    if (e.getCause() instanceof IOException) {
+                        // the descriptors themselves can't be read (e.g. getResources failed): the iterator
+                        // does not advance in that case, so retrying would loop forever
+                        break;
+                    }
+                    continue;
+                }
+
+                final Class<?> implClass = impl.getClass();
+                if (alreadyRegistered(additionalProviders, implClass)) {
+                    continue;
+                }
+                final ConstrainedTo constrainedTo = implClass.getAnnotation(ConstrainedTo.class);
+                if (constrainedTo != null && constrainedTo.value() != RuntimeType.SERVER) {
+                    // skipped here, the application did not ask for it so openejb.jaxrs.fail-on-constrainedto does not apply
+                    LOGGER.warning(implClass.getName() + " found in META-INF/services is not a SERVER provider, ignoring");
+                    continue;
+                }
+                additionalProviders.add(impl);
+                LOGGER.debug("Registered " + spi.getSimpleName() + " " + implClass.getName() + " found in META-INF/services");
+            }
+        }
+    }
+
+    private static boolean alreadyRegistered(final Collection<Object> providers, final Class<?> clazz) {
+        for (final Object provider : providers) {
+            if (provider == clazz || clazz.equals(provider.getClass())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isProvider(final Class<?> clazz) {
