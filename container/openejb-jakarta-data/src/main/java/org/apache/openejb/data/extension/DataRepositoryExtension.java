@@ -67,8 +67,10 @@ public class DataRepositoryExtension implements Extension {
             return;
         }
 
-        // Skip repositories whose entity type is not a JPA @Entity
-        final Class<?> entityClass = RepositoryMetadata.resolveEntityClass(javaClass);
+        // Skip repositories that declare a non-JPA entity type, e.g. CrudRepository<NoSqlEntity, Long>.
+        // Only the entity type of a DataRepository supertype counts here: a repository without one is
+        // always registered, as each of its methods resolves its own entity type.
+        final Class<?> entityClass = RepositoryMetadata.resolveDeclaredEntityClass(javaClass);
         if (entityClass != null && entityClass != Object.class
             && !entityClass.isAnnotationPresent(jakarta.persistence.Entity.class)) {
             LOGGER.fine("Skipping Jakarta Data repository for non-JPA entity " + entityClass.getName() + ": " + javaClass.getName());

@@ -22,6 +22,7 @@ import jakarta.data.repository.Insert;
 import jakarta.data.repository.Repository;
 import jakarta.data.repository.Save;
 import jakarta.data.repository.Update;
+import jakarta.persistence.Entity;
 
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
@@ -51,19 +52,25 @@ public class RepositoryMetadata {
 
     /**
      * Resolves the primary entity type of a repository: the first type argument of a {@code DataRepository}
-     * supertype or, for a repository without one, the entity type all of its lifecycle methods share.
+     * supertype or, for a repository without one, the JPA entity type all of its lifecycle methods share.
      *
      * @return the primary entity type, or {@code Object.class} if the repository has none
      */
     public static Class<?> resolveEntityClass(final Class<?> repoInterface) {
-        final Class<?> fromSupertype = resolveSupertypeEntityClass(repoInterface);
-        if (fromSupertype != Object.class) {
-            return fromSupertype;
+        final Class<?> declared = resolveDeclaredEntityClass(repoInterface);
+        if (declared != Object.class) {
+            return declared;
         }
         return resolveLifecycleEntityClass(repoInterface);
     }
 
-    private static Class<?> resolveSupertypeEntityClass(final Class<?> repoInterface) {
+    /**
+     * The entity type a repository declares through the first type argument of a {@code DataRepository}
+     * supertype, such as {@code CrudRepository<Person, Long>}.
+     *
+     * @return the declared entity type, or {@code Object.class} if the repository has no such supertype
+     */
+    public static Class<?> resolveDeclaredEntityClass(final Class<?> repoInterface) {
         for (final Type type : repoInterface.getGenericInterfaces()) {
             if (type instanceof ParameterizedType pt) {
                 final Type rawType = pt.getRawType();
@@ -75,13 +82,13 @@ public class RepositoryMetadata {
                 }
                 // recurse into parent interfaces
                 if (rawType instanceof Class<?> rawClass) {
-                    final Class<?> result = resolveSupertypeEntityClass(rawClass);
+                    final Class<?> result = resolveDeclaredEntityClass(rawClass);
                     if (result != Object.class) {
                         return result;
                     }
                 }
             } else if (type instanceof Class<?> parentInterface) {
-                final Class<?> result = resolveSupertypeEntityClass(parentInterface);
+                final Class<?> result = resolveDeclaredEntityClass(parentInterface);
                 if (result != Object.class) {
                     return result;
                 }
@@ -94,6 +101,9 @@ public class RepositoryMetadata {
      * The entity type shared by all lifecycle methods ({@code @Insert}, {@code @Update}, {@code @Save}
      * and {@code @Delete} with an entity parameter) of a repository, or {@code Object.class} if the
      * repository has no lifecycle method or its lifecycle methods operate on different entity types.
+     * Only types annotated with {@link Entity} count: the single parameter of a {@code @Delete} or
+     * {@code @Update} method can also be an attribute value, such as an embeddable, that must not
+     * become the primary entity type of the repository.
      */
     private static Class<?> resolveLifecycleEntityClass(final Class<?> repoInterface) {
         final Set<Class<?>> entityClasses = new LinkedHashSet<>();
@@ -102,7 +112,7 @@ public class RepositoryMetadata {
                 continue;
             }
             final Class<?> entityClass = lifecycleEntityClass(method);
-            if (entityClass != null) {
+            if (entityClass != null && entityClass.isAnnotationPresent(Entity.class)) {
                 entityClasses.add(entityClass);
             }
         }

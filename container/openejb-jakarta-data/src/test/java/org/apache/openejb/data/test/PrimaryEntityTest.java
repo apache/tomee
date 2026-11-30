@@ -24,6 +24,7 @@ import jakarta.transaction.UserTransaction;
 import org.apache.openejb.data.test.entity.Person;
 import org.apache.openejb.data.test.entity.Task;
 import org.apache.openejb.data.test.repo.PersonLifecycleRepository;
+import org.apache.openejb.data.test.repo.PersonNicknameRepository;
 import org.apache.openejb.data.test.repo.PersonTaskRepository;
 import org.apache.openejb.jee.EjbJar;
 import org.apache.openejb.jee.jpa.unit.PersistenceUnit;
@@ -56,6 +57,9 @@ public class PrimaryEntityTest {
     @Inject
     private PersonTaskRepository mixed;
 
+    @Inject
+    private PersonNicknameRepository nicknames;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -63,7 +67,8 @@ public class PrimaryEntityTest {
     private UserTransaction utx;
 
     @Module
-    @Classes(cdi = true, value = {PersonLifecycleRepository.class, PersonTaskRepository.class})
+    @Classes(cdi = true, value = {PersonLifecycleRepository.class, PersonTaskRepository.class,
+        PersonNicknameRepository.class})
     public EjbJar beans() {
         return new EjbJar();
     }
@@ -88,9 +93,19 @@ public class PrimaryEntityTest {
         return p;
     }
 
+    /**
+     * Every repository call runs in its own transaction here. {@code deleteByName} is a JPQL bulk delete,
+     * and with OpenJPA a bulk delete of a row whose entity the transaction's persistence context still
+     * manages breaks the next flush when the entity class is not enhanced, as in this module's tests.
+     * OpenJPA then issues {@code UPDATE Person SET age = ? WHERE id = ?} at each flush for a flushed new
+     * instance, even an unchanged one. Once the row is gone, that update finds nothing and fails with an
+     * optimistic lock exception. Plain JPA shows the same without any repository: persist, flush, a bulk
+     * or native delete of the row, then a flush. Jakarta Persistence does not keep the persistence context
+     * in sync with bulk deletes, so this is not specific to Jakarta Data. See
+     * {@link #insertThenDeleteInOneTransaction()} for the lifecycle methods in one transaction.
+     */
     @Test
     public void primaryEntityFromLifecycleMethods() {
-        // every repository call runs in its own transaction, as the lifecycle methods commit before the queries
         final Person alice = new Person("Alice", 30, "alice@example.com");
         final Person bob = new Person("Bob", 40, "bob@example.com");
         people.add(List.of(alice, bob));
@@ -108,6 +123,48 @@ public class PrimaryEntityTest {
         assertEquals(1L, people.countByIdIn(ids));
         assertEquals(1L, people.deleteByName("Bob"));
         assertEquals(0L, people.countByIdIn(ids));
+    }
+
+    @Test
+    public void insertThenDeleteInOneTransaction() throws Exception {
+        utx.begin();
+        try {
+            final Person dave = new Person("Dave", 60, "dave@example.com");
+            final Person eve = new Person("Eve", 61, "eve@example.com");
+            people.add(List.of(dave, eve));
+            final Set<Long> ids = Set.of(dave.getId(), eve.getId());
+            assertEquals(2L, people.countByIdIn(ids));
+            assertEquals(2, people.findByAgeGreaterThanOrderByAgeAsc(59).size());
+
+            people.remove(List.of(dave));
+            assertEquals(1L, people.countByIdIn(ids));
+            assertFalse(people.existsByIdIn(Set.of(dave.getId())));
+
+            people.remove(List.of(eve));
+            assertEquals(0L, people.countByIdIn(ids));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void repositoryWithNonEntityLifecycleParameterIsRegistered() throws Exception {
+        assertNotNull(nicknames);
+        utx.begin();
+        try {
+            people.add(List.of(new Person("Frank", 70, "frank@example.com"), new Person("Grace", 71, "grace@example.com")));
+
+            final List<Person> old = nicknames.atLeast(70);
+            assertEquals(2, old.size());
+            assertEquals("Frank", old.get(0).getName());
+            assertEquals("Grace", old.get(1).getName());
+
+            final List<Person> grace = nicknames.findByName("Grace");
+            assertEquals(1, grace.size());
+            assertEquals(71, grace.get(0).getAge());
+        } finally {
+            utx.rollback();
+        }
     }
 
     @Test

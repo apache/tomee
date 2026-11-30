@@ -29,6 +29,7 @@ import jakarta.data.repository.Repository;
 import jakarta.data.repository.Save;
 import jakarta.data.repository.Update;
 import org.apache.openejb.data.meta.RepositoryMetadata;
+import org.apache.openejb.data.test.entity.Nickname;
 import org.apache.openejb.data.test.entity.Person;
 import org.apache.openejb.data.test.entity.Task;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,17 @@ class RepositoryMetadataTest {
         Page<Task> findByPriority(int priority, PageRequest pageRequest);
 
         long countByTitle(String title);
+    }
+
+    @Repository
+    interface ValueParameterRepo {
+        @Delete
+        void remove(Nickname nickname);
+
+        @Query("FROM Person WHERE age >= ?1")
+        List<Person> atLeast(int age);
+
+        List<Person> findByName(String name);
     }
 
     @Repository
@@ -202,5 +214,23 @@ class RepositoryMetadataTest {
     void supertypeEntityTakesPrecedence() throws Exception {
         final RepositoryMetadata meta = new RepositoryMetadata(PersonCrudRepo.class);
         assertEquals(Person.class, meta.getEntityClass(PersonCrudRepo.class.getMethod("findAll")));
+    }
+
+    @Test
+    void lifecycleParameterThatIsNotAnEntityIsNoPrimaryEntity() throws Exception {
+        final RepositoryMetadata meta = new RepositoryMetadata(ValueParameterRepo.class);
+        assertEquals(Object.class, meta.getEntityClass());
+        assertEquals(Object.class, RepositoryMetadata.resolveEntityClass(ValueParameterRepo.class));
+        assertEquals(Person.class, meta.getEntityClass(ValueParameterRepo.class.getMethod("atLeast", int.class)));
+        assertEquals(Person.class, meta.getEntityClass(ValueParameterRepo.class.getMethod("findByName", String.class)));
+    }
+
+    @Test
+    void declaredEntityComesOnlyFromDataRepositorySupertype() {
+        assertEquals(Person.class, RepositoryMetadata.resolveDeclaredEntityClass(PersonCrudRepo.class));
+        assertEquals(Person.class, RepositoryMetadata.resolveDeclaredEntityClass(ExtendedIntermediateRepo.class));
+        assertEquals(Object.class, RepositoryMetadata.resolveDeclaredEntityClass(LifecycleRepo.class));
+        assertEquals(Person.class, RepositoryMetadata.resolveEntityClass(LifecycleRepo.class));
+        assertEquals(Object.class, RepositoryMetadata.resolveDeclaredEntityClass(ValueParameterRepo.class));
     }
 }
