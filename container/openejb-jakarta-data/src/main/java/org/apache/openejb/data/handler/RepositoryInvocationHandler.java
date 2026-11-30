@@ -17,6 +17,7 @@
 package org.apache.openejb.data.handler;
 
 import jakarta.data.Limit;
+import jakarta.data.page.CursoredPage;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
 import jakarta.data.page.impl.PageRecord;
@@ -42,6 +43,7 @@ import org.apache.openejb.data.meta.RepositoryMetadata;
 import org.apache.openejb.data.proxy.EntityManagerLookup;
 import org.apache.openejb.data.query.AnnotatedQueryExecutor;
 import org.apache.openejb.data.query.CriteriaQueryBuilder;
+import org.apache.openejb.data.query.CursoredPageExecutor;
 import org.apache.openejb.data.query.FindAnnotationExecutor;
 import org.apache.openejb.data.query.MethodNameParser;
 import org.apache.openejb.data.query.ResultAdapter;
@@ -241,7 +243,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
         if (method.isAnnotationPresent(Query.class)) {
             final String jpql = jpqlCache.computeIfAbsent(method,
                 m -> AnnotatedQueryExecutor.buildJpql(m, metadata.getEntityClass(method), em));
-            return AnnotatedQueryExecutor.execute(em, method, args, jpql);
+            return AnnotatedQueryExecutor.execute(em, method, args, jpql, metadata.getEntityClass(method));
         }
 
         if (method.isAnnotationPresent(Insert.class)) {
@@ -367,6 +369,13 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     }
 
     private Object handleFindAll(final EntityManager em, final Method method, final Object[] args) {
+        if (CursoredPage.class.isAssignableFrom(method.getReturnType())) {
+            final Class<?> entityClass = metadata.getEntityClass(method);
+            return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(entityClass,
+                findAllJpql(entityClass), "e", CriteriaQueryBuilder.dynamicSorts(args), countAllJpql(entityClass), 0,
+                query -> true), args);
+        }
+
         final String jpql = CriteriaQueryBuilder.appendSorts(findAllJpql(metadata.getEntityClass(method)), "e",
             CriteriaQueryBuilder.dynamicSorts(args));
         final TypedQuery<Object> query = em.createQuery(jpql, Object.class);
@@ -528,6 +537,10 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     private Object executeFindQuery(final EntityManager em, final Method method,
                                     final String jpql,
                                     final MethodNameParser.ParsedQuery parsed, final Object[] args) {
+        if (CursoredPage.class.isAssignableFrom(method.getReturnType())) {
+            return CriteriaQueryBuilder.executeCursoredFind(em, metadata.getEntityClass(method), parsed, args);
+        }
+
         final TypedQuery<?> query = CriteriaQueryBuilder.executeFind(em, metadata.getEntityClass(method), jpql, parsed, args);
         final Class<?> returnType = method.getReturnType();
 

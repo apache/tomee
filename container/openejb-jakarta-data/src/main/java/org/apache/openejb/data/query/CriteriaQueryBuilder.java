@@ -48,11 +48,20 @@ public final class CriteriaQueryBuilder {
 
     public static String buildFindJpql(final Class<?> entityClass,
                                        final MethodNameParser.ParsedQuery parsed) {
+        final StringBuilder jpql = new StringBuilder(buildSelectJpql(entityClass, parsed));
+        appendOrderByClause(jpql, parsed.orderClauses());
+        return jpql.toString();
+    }
+
+    /**
+     * Builds the find query without its ORDER BY clause.
+     */
+    public static String buildSelectJpql(final Class<?> entityClass,
+                                         final MethodNameParser.ParsedQuery parsed) {
         final StringBuilder jpql = new StringBuilder("SELECT e FROM ")
             .append(entityClass.getSimpleName()).append(" e");
 
         appendWhereClause(jpql, parsed.conditions());
-        appendOrderByClause(jpql, parsed.orderClauses());
 
         return jpql.toString();
     }
@@ -96,6 +105,24 @@ public final class CriteriaQueryBuilder {
             query.setMaxResults(parsed.first());
         }
         return query;
+    }
+
+    /**
+     * Executes a find query that returns a {@link jakarta.data.page.CursoredPage}. The OrderBy of the method name
+     * comes before the Sort, Order and Sort... parameters.
+     */
+    public static jakarta.data.page.CursoredPage<Object> executeCursoredFind(final EntityManager em,
+                                                                          final Class<?> entityClass,
+                                                                          final MethodNameParser.ParsedQuery parsed,
+                                                                          final Object[] args) {
+        final List<Sort<?>> staticSorts = new ArrayList<>();
+        for (final MethodNameParser.OrderClause clause : parsed.orderClauses()) {
+            staticSorts.add(clause.ascending() ? Sort.asc(clause.property()) : Sort.desc(clause.property()));
+        }
+        return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(entityClass,
+            buildSelectJpql(entityClass, parsed), "e", CursoredPageExecutor.combine(staticSorts, args),
+            buildCountJpql(entityClass, parsed), 0,
+            query -> bindConditionParameters(query, parsed.conditions(), args)), args);
     }
 
     public static TypedQuery<Long> executeCount(final EntityManager em,

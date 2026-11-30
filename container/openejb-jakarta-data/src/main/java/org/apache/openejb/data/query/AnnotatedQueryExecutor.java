@@ -107,7 +107,7 @@ public final class AnnotatedQueryExecutor {
      * Executes a @Query-annotated method using the given (cached) JPQL string.
      */
     public static Object execute(final EntityManager em, final Method method, final Object[] args,
-                                  final String jpql) {
+                                  final String jpql, final Class<?> entityClass) {
         final Class<?> returnType = method.getReturnType();
         if (JdqlTranslator.isUpdateOrDelete(jpql)) {
             final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
@@ -116,8 +116,7 @@ public final class AnnotatedQueryExecutor {
         }
 
         if (CursoredPage.class.isAssignableFrom(returnType)) {
-            throw new UnsupportedOperationException("Cursor-based pagination is not supported for the @Query method "
-                + method.getDeclaringClass().getName() + "." + method.getName());
+            return executeCursored(em, method, args, jpql, entityClass);
         }
 
         final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
@@ -138,6 +137,32 @@ public final class AnnotatedQueryExecutor {
         }
 
         return adaptResult(method, query);
+    }
+
+    /**
+     * Executes a @Query method that returns a {@link CursoredPage}. The query must end with its where clause, to
+     * which the condition of the cursor is added; the sort criteria come from the {@code @OrderBy} annotations
+     * of the method followed by its Sort, Order and Sort... parameters.
+     */
+    private static Object executeCursored(final EntityManager em, final Method method, final Object[] args,
+                                          final String jpql, final Class<?> entityClass) {
+        final Class<?> resultClass = resultClass(method);
+        final String countJpql;
+        try {
+            countJpql = JdqlTranslator.countQuery(jpql);
+        } catch (final UnsupportedOperationException e) {
+            throw new UnsupportedOperationException("Cursor-based pagination requires the @Query of "
+                + method.getDeclaringClass().getName() + "." + method.getName() + " to select entities", e);
+        }
+        final int firstOrdinal = JdqlTranslator.namedParameters(jpql).isEmpty()
+            && JdqlTranslator.maxOrdinalParameter(jpql) > 0 ? JdqlTranslator.maxOrdinalParameter(jpql) + 1 : 0;
+        return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(
+            resultClass != null ? resultClass : entityClass, jpql, entityAlias(jpql),
+            CursoredPageExecutor.combine(CursoredPageExecutor.orderBySorts(method), args), countJpql, firstOrdinal,
+            query -> {
+                bindParameters(query, method, args, jpql);
+                return true;
+            }), args);
     }
 
     /**

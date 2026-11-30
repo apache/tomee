@@ -16,6 +16,7 @@
  */
 package org.apache.openejb.data.query;
 
+import jakarta.data.page.CursoredPage;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
 import jakarta.data.page.impl.PageRecord;
@@ -81,6 +82,17 @@ public final class FindAnnotationExecutor {
      */
     public static <T> Object execute(final EntityManager em, final Method method, final Object[] args,
                                      final Class<T> entityClass, final String jpql) {
+        if (CursoredPage.class.isAssignableFrom(method.getReturnType())) {
+            final int orderBy = jpql.indexOf(" ORDER BY ");
+            return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(entityClass,
+                orderBy < 0 ? jpql : jpql.substring(0, orderBy), "e",
+                CursoredPageExecutor.combine(CursoredPageExecutor.orderBySorts(method), args), buildCountJpql(jpql), 0,
+                query -> {
+                    bindParameters(query, method, args);
+                    return true;
+                }), args);
+        }
+
         // Sort, Order and Sort... parameters come after the @OrderBy sort criteria
         final String sortedJpql = CriteriaQueryBuilder.appendSorts(jpql, "e", CriteriaQueryBuilder.dynamicSorts(args));
         final TypedQuery<T> query = em.createQuery(sortedJpql, entityClass);

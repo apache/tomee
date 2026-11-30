@@ -224,6 +224,64 @@ public final class JdqlTranslator {
     }
 
     /**
+     * Returns the highest position of the ordinal parameters ({@code ?1}) of a query, {@code 0} if it has none.
+     */
+    public static int maxOrdinalParameter(final String jpql) {
+        final List<Token> tokens = tokenize(jpql);
+        int max = 0;
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            final Token next = tokens.get(i + 1);
+            if ("?".equals(tokens.get(i).text()) && tokens.get(i).kind() == Kind.OTHER
+                && next.kind() == Kind.IDENTIFIER && next.start() == tokens.get(i).end()
+                && next.text().chars().allMatch(Character::isDigit)) {
+                max = Math.max(max, Integer.parseInt(next.text()));
+            }
+        }
+        return max;
+    }
+
+    /**
+     * Adds a condition to the where clause of a select statement: {@code WHERE (where) AND (condition)},
+     * or {@code WHERE condition} for a statement without a where clause.
+     *
+     * @param jpql      the select statement
+     * @param condition the condition, or {@code null} to only check that a condition can be added
+     *
+     * @throws UnsupportedOperationException if the statement has an order by, group by or having clause, which
+     *                                       the condition cannot be appended after
+     */
+    public static String restrict(final String jpql, final String condition) {
+        final List<Token> tokens = tokenize(jpql);
+        Token where = null;
+        for (int i = 0; i < tokens.size(); i++) {
+            final Token token = tokens.get(i);
+            if (token.depth() != 0 || token.kind() != Kind.IDENTIFIER || i > 0 && tokens.get(i - 1).isDot()) {
+                continue;
+            }
+            switch (token.upper()) {
+                case "WHERE" -> where = where == null ? token : where;
+                case "ORDER", "GROUP", "HAVING" -> {
+                    if (!"ORDER".equals(token.upper()) || i + 1 < tokens.size()
+                        && "BY".equals(tokens.get(i + 1).upper())) {
+                        throw new UnsupportedOperationException("The query " + jpql + " must end with its where "
+                            + "clause for cursor-based pagination, sort criteria come from @OrderBy, Sort or Order");
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+        if (condition == null) {
+            return jpql;
+        }
+        if (where == null) {
+            return jpql.strip() + " WHERE " + condition;
+        }
+        return jpql.substring(0, where.end()) + " (" + jpql.substring(where.end()).strip() + ") AND (" + condition
+            + ")";
+    }
+
+    /**
      * Derives the query that counts the results of a select statement: the select clause becomes
      * {@code COUNT(variable)}, or {@code COUNT(DISTINCT expression)} for a distinct select clause,
      * and the order by clause is dropped.
