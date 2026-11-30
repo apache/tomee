@@ -21,37 +21,115 @@ import jakarta.data.page.PageRequest;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CursoredPageExecutorTest {
+
+    private static final List<Boolean> NOT_NULL = List.of(false, false, false);
 
     @Test
     void keysetConditionAfterCursor() {
         assertEquals("(e.bits < :cursor0) OR (e.bits = :cursor0 AND e.floor > :cursor1)"
                 + " OR (e.bits = :cursor0 AND e.floor = :cursor1 AND e.id < :cursor2)",
             CursoredPageExecutor.keysetCondition("e",
-                List.of(Sort.desc("bits"), Sort.asc("floor"), Sort.desc("id")), false, 0));
+                List.of(Sort.desc("bits"), Sort.asc("floor"), Sort.desc("id")), NOT_NULL, List.of(5, 2, 9), false, 0));
     }
 
     @Test
     void keysetConditionBeforeCursorReversesComparisons() {
         assertEquals("(e.bits > :cursor0) OR (e.bits = :cursor0 AND e.id < :cursor1)",
-            CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("bits"), Sort.asc("id")), true, 0));
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("bits"), Sort.asc("id")), NOT_NULL,
+                List.of(5, 9), true, 0));
     }
 
     @Test
     void keysetConditionWithOrdinalParametersAndIgnoreCase() {
         assertEquals("(LOWER(name) > ?3) OR (LOWER(name) = ?3 AND id > ?4)",
-            CursoredPageExecutor.keysetCondition(null, List.of(Sort.ascIgnoreCase("name"), Sort.asc("id")), false, 3));
+            CursoredPageExecutor.keysetCondition(null, List.of(Sort.ascIgnoreCase("name"), Sort.asc("id")),
+                NOT_NULL, List.of("x", 1L), false, 3));
     }
 
     @Test
     void keysetConditionRejectsInvalidProperty() {
         assertThrows(IllegalArgumentException.class,
-            () -> CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("id) OR (1=1")), false, 0));
+            () -> CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("id) OR (1=1")), NOT_NULL,
+                List.of(1L), false, 0));
+    }
+
+    @Test
+    void keysetConditionIncludesNullsAfterAscendingValue() {
+        // null sorts last in ascending order, so it follows any value of a nullable key
+        assertEquals("(e.name > :cursor0) OR (e.name IS NULL) OR (e.name = :cursor0 AND e.id > :cursor1)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("name"), Sort.asc("id")),
+                List.of(true, false), List.of("x", 1L), false, 0));
+    }
+
+    @Test
+    void keysetConditionExcludesNullsAfterDescendingValue() {
+        // null sorts first in descending order, so it precedes any value
+        assertEquals("(e.name < :cursor0) OR (e.name = :cursor0 AND e.id > :cursor1)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("name"), Sort.asc("id")),
+                List.of(true, false), List.of("x", 1L), false, 0));
+    }
+
+    @Test
+    void keysetConditionWithNullCursorValueOfAscendingKey() {
+        // nothing is greater than null in the key itself, the next results share the null and have a greater id
+        assertEquals("(e.name IS NULL AND e.id > :cursor0)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("name"), Sort.asc("id")),
+                List.of(true, false), Arrays.asList(null, 7L), false, 0));
+    }
+
+    @Test
+    void keysetConditionWithNullCursorValueOfDescendingKey() {
+        assertEquals("(e.name IS NOT NULL) OR (e.name IS NULL AND e.id > :cursor0)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("name"), Sort.asc("id")),
+                List.of(true, false), Arrays.asList(null, 7L), false, 0));
+    }
+
+    @Test
+    void keysetConditionBeforeNullCursorValues() {
+        // before the cursor the comparisons are reversed: ascending reads backwards from null (the greatest value)
+        assertEquals("(e.name IS NOT NULL) OR (e.name IS NULL AND e.rank IS NULL AND e.id < ?2)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("name"), Sort.desc("rank"), Sort.asc("id")),
+                List.of(true, true, false), Arrays.asList(null, null, 7L), true, 2));
+        // a descending key read backwards includes the nulls after a value and nothing after a null
+        assertEquals("(e.name > :cursor0) OR (e.name IS NULL)"
+                + " OR (e.name = :cursor0 AND e.rank IS NULL AND e.id < :cursor1)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("name"), Sort.desc("rank"), Sort.asc("id")),
+                List.of(true, true, false), Arrays.asList("x", null, 7L), true, 0));
+    }
+
+    @Test
+    void keysetConditionTestsNullWithoutLower() {
+        // JPQL only allows a path or a parameter before IS NULL
+        assertEquals("(e.name IS NOT NULL) OR (e.name IS NULL AND e.id > :cursor0)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.descIgnoreCase("name"), Sort.asc("id")),
+                List.of(true, false), Arrays.asList(null, 7L), false, 0));
+        assertEquals("(LOWER(e.name) > :cursor0) OR (e.name IS NULL) OR (LOWER(e.name) = :cursor0 AND e.id > :cursor1)",
+            CursoredPageExecutor.keysetCondition("e", List.of(Sort.ascIgnoreCase("name"), Sort.asc("id")),
+                List.of(true, false), List.of("x", 7L), false, 0));
+    }
+
+    @Test
+    void keysetConditionWithoutFollowingResults() {
+        assertNull(CursoredPageExecutor.keysetCondition("e", List.of(Sort.asc("name")), List.of(true),
+            Arrays.asList((Object) null), false, 0));
+        assertNull(CursoredPageExecutor.keysetCondition("e", List.of(Sort.desc("name")), List.of(true),
+            Arrays.asList((Object) null), true, 0));
+    }
+
+    @Test
+    void appendSortsPlacesNullsAsGreatestValue() {
+        assertEquals("SELECT e FROM Item e WHERE e.a = 1 ORDER BY e.name ASC NULLS LAST,"
+                + " LOWER(e.nick) DESC NULLS FIRST, e.id DESC",
+            CursoredPageExecutor.appendSorts("SELECT e FROM Item e WHERE e.a = 1 ", "e",
+                List.of(Sort.asc("name"), Sort.descIgnoreCase("nick"), Sort.desc("id")), List.of(true, true, false)));
     }
 
     @Test

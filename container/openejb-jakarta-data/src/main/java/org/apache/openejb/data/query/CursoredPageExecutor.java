@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Executes the queries of repository methods that return a {@link CursoredPage}.
@@ -53,6 +54,14 @@ import java.util.Locale;
  * lexicographic comparison {@code (k1 > ?1) OR (k1 = ?1 AND k2 > ?2) OR ...}, where the comparison of a
  * descending sort is reversed. A page before a cursor is read in reverse order and then turned around,
  * so that its results remain in the order of the sort criteria.</p>
+ *
+ * <p>A sort key may be {@code null}. Since databases disagree on where they sort {@code null}, the
+ * {@code ORDER BY} clause places the {@code null} values of each sort key that can be {@code null} as if they
+ * were greater than any other value ({@code NULLS LAST} for an ascending sort, {@code NULLS FIRST} for a
+ * descending sort), and the comparison with the cursor follows that order: a {@code null} key value of the
+ * cursor is matched with {@code IS NULL}, and the results after a non-{@code null} key value of an ascending
+ * sort include the {@code null} values ({@code (k1 > ?1) OR (k1 IS NULL) OR ...}). Comparing with {@code =},
+ * {@code <} or {@code >} alone would match no row for a {@code null} value and silently skip results.</p>
  *
  * <p>One result more than the size of the page is read to tell whether there is a next page (or, for a
  * page before a cursor, a previous page).</p>
@@ -115,7 +124,12 @@ public final class CursoredPageExecutor {
 
         // the sort criteria and the condition of the cursor need a query that ends with its where clause
         String jpql = JdqlTranslator.restrict(cursorQuery.jpql(), null);
+        final List<Boolean> nullable = new ArrayList<>(sorts.size());
+        for (final Sort<?> sort : sorts) {
+            nullable.add(nullable(em, cursorQuery.entityClass(), sort.property()));
+        }
         List<Object> keyValues = List.of();
+        boolean matches = true;
         if (mode != PageRequest.Mode.OFFSET) {
             final PageRequest.Cursor cursor = pageRequest.cursor()
                 .orElseThrow(() -> new IllegalArgumentException("The page request " + pageRequest + " has no cursor"));
@@ -123,15 +137,23 @@ public final class CursoredPageExecutor {
                 throw new IllegalArgumentException("The cursor " + cursor + " has " + cursor.size()
                     + " values, but the query has " + sorts.size() + " sort criteria " + sorts);
             }
-            keyValues = keyValues(em, cursorQuery.entityClass(), sorts, cursor);
-            jpql = JdqlTranslator.restrict(jpql,
-                keysetCondition(cursorQuery.alias(), sorts, before, cursorQuery.firstOrdinal()));
+            final List<Object> values = keyValues(em, cursorQuery.entityClass(), sorts, cursor);
+            final String condition = keysetCondition(cursorQuery.alias(), sorts, nullable, values, before,
+                cursorQuery.firstOrdinal());
+            if (condition == null) {
+                // nothing sorts after a null key value of an ascending sort (or before one of a descending sort)
+                matches = false;
+            } else {
+                jpql = JdqlTranslator.restrict(jpql, condition);
+            }
+            // null values are compared with IS NULL rather than bound to a parameter
+            keyValues = values.stream().filter(Objects::nonNull).toList();
         }
-        jpql = CriteriaQueryBuilder.appendSorts(jpql, cursorQuery.alias(), before ? reverse(sorts) : sorts);
+        jpql = appendSorts(jpql, cursorQuery.alias(), before ? reverse(sorts) : sorts, nullable);
 
-        final jakarta.persistence.Query query = em.createQuery(jpql);
         final List<Object> results;
-        if (cursorQuery.binder().bind(query)) {
+        final jakarta.persistence.Query query = matches ? em.createQuery(jpql) : null;
+        if (matches && cursorQuery.binder().bind(query)) {
             for (int i = 0; i < keyValues.size(); i++) {
                 if (cursorQuery.firstOrdinal() > 0) {
                     query.setParameter(cursorQuery.firstOrdinal() + i, keyValues.get(i));
@@ -203,24 +225,91 @@ public final class CursoredPageExecutor {
      * Builds the condition that selects the results after (or, for {@code before}, the results before) the key
      * of a cursor: {@code (k1 > :cursor0) OR (k1 = :cursor0 AND k2 > :cursor1) OR ...}, with {@code <} for a
      * descending sort criterion (and the other way around before the cursor).
+     *
+     * <p>The condition follows the order in which {@link #appendSorts} places {@code null} values, as if they
+     * were greater than any other value. A {@code null} value of the cursor is compared with {@code IS NULL}
+     * or {@code IS NOT NULL} and gets no parameter, so the parameters are numbered over the values that are not
+     * {@code null} only. After a value of a sort key that can be {@code null}, an ascending comparison also
+     * matches the {@code null} values: {@code (k1 > :cursor0) OR (k1 IS NULL) OR ...}.</p>
+     *
+     * @param nullable whether the value of each sort key can be {@code null}
+     * @param values   the values of the cursor
+     * @return the condition, or {@code null} if no result can follow the cursor
      */
-    static String keysetCondition(final String alias, final List<Sort<?>> sorts, final boolean before,
-                                  final int firstOrdinal) {
+    static String keysetCondition(final String alias, final List<Sort<?>> sorts, final List<Boolean> nullable,
+                                  final List<?> values, final boolean before, final int firstOrdinal) {
+        final String[] parameters = new String[sorts.size()];
+        int next = 0;
+        for (int i = 0; i < sorts.size(); i++) {
+            if (values.get(i) != null) {
+                parameters[i] = parameter(firstOrdinal, next++);
+            }
+        }
+
         final StringBuilder condition = new StringBuilder();
         for (int i = 0; i < sorts.size(); i++) {
-            if (i > 0) {
-                condition.append(" OR ");
+            final Sort<?> sort = sorts.get(i);
+            final String path = path(alias, sort);
+            final String nullPath = nullPath(alias, sort);
+            // the direction in which the query reads the results
+            final boolean ascending = sort.isAscending() != before;
+            final List<String> comparisons = new ArrayList<>(2);
+            if (parameters[i] == null) {
+                if (ascending) {
+                    // null is the greatest value, nothing follows it in this key
+                    continue;
+                }
+                comparisons.add(nullPath + " IS NOT NULL");
+            } else if (ascending) {
+                comparisons.add(path + " > " + parameters[i]);
+                if (nullable.get(i)) {
+                    comparisons.add(nullPath + " IS NULL");
+                }
+            } else {
+                comparisons.add(path + " < " + parameters[i]);
             }
-            condition.append('(');
+
+            final StringBuilder equalities = new StringBuilder();
             for (int j = 0; j < i; j++) {
-                condition.append(path(alias, sorts.get(j))).append(" = ").append(parameter(firstOrdinal, j))
+                equalities.append(parameters[j] == null
+                        ? nullPath(alias, sorts.get(j)) + " IS NULL"
+                        : path(alias, sorts.get(j)) + " = " + parameters[j])
                     .append(" AND ");
             }
-            final Sort<?> sort = sorts.get(i);
-            condition.append(path(alias, sort)).append(sort.isAscending() != before ? " > " : " < ")
-                .append(parameter(firstOrdinal, i)).append(')');
+            for (final String comparison : comparisons) {
+                if (condition.length() > 0) {
+                    condition.append(" OR ");
+                }
+                condition.append('(').append(equalities).append(comparison).append(')');
+            }
         }
-        return condition.toString();
+        return condition.length() == 0 ? null : condition.toString();
+    }
+
+    /**
+     * Appends the sort criteria as the {@code ORDER BY} clause, with {@code NULLS LAST} for an ascending and
+     * {@code NULLS FIRST} for a descending sort key that can be {@code null}, so that every database sorts
+     * {@code null} where {@link #keysetCondition} expects it.
+     */
+    static String appendSorts(final String jpql, final String alias, final List<Sort<?>> sorts,
+                              final List<Boolean> nullable) {
+        if (sorts.isEmpty()) {
+            return jpql;
+        }
+        final StringBuilder result = new StringBuilder(jpql.stripTrailing());
+        result.append(CriteriaQueryBuilder.hasOrderBy(jpql) ? ", " : " ORDER BY ");
+        for (int i = 0; i < sorts.size(); i++) {
+            final Sort<?> sort = sorts.get(i);
+            if (i > 0) {
+                result.append(", ");
+            }
+            CriteriaQueryBuilder.appendSortExpression(result, alias, sort.property(), sort.ignoreCase(),
+                sort.isAscending());
+            if (nullable.get(i)) {
+                result.append(sort.isAscending() ? " NULLS LAST" : " NULLS FIRST");
+            }
+        }
+        return result.toString();
     }
 
     private static String path(final String alias, final Sort<?> sort) {
@@ -228,6 +317,15 @@ public final class CursoredPageExecutor {
         CriteriaQueryBuilder.appendSortExpression(path, alias, sort.property(), sort.ignoreCase(), true);
         // drop the direction appendSortExpression adds
         return path.substring(0, path.length() - " ASC".length());
+    }
+
+    /**
+     * The attribute path of a sort criterion without {@code LOWER}: JPQL only tests a path or a parameter with
+     * {@code IS NULL}, and {@code LOWER} of a value is {@code null} exactly when the value is.
+     */
+    private static String nullPath(final String alias, final Sort<?> sort) {
+        final String property = CriteriaQueryBuilder.validateSortProperty(sort.property());
+        return alias == null || alias.isEmpty() ? property : alias + "." + property;
     }
 
     private static String parameter(final int firstOrdinal, final int index) {
@@ -282,6 +380,29 @@ public final class CursoredPageExecutor {
             values.add(value);
         }
         return values;
+    }
+
+    /**
+     * Whether the value of an attribute path can be {@code null}: unless the metamodel tells that every attribute
+     * of the path is an identifier, of a primitive type or not optional.
+     */
+    static boolean nullable(final EntityManager em, final Class<?> entityClass, final String path) {
+        try {
+            Class<?> type = entityClass;
+            for (final String name : path.split("\\.")) {
+                final Attribute<?, ?> attribute = em.getMetamodel().managedType(type).getAttribute(name);
+                if (!(attribute instanceof SingularAttribute<?, ?> singular)) {
+                    return true;
+                }
+                if (singular.isOptional() && !singular.isId() && !singular.getJavaType().isPrimitive()) {
+                    return true;
+                }
+                type = singular.getJavaType();
+            }
+            return false;
+        } catch (final RuntimeException e) {
+            return true;
+        }
     }
 
     /**
