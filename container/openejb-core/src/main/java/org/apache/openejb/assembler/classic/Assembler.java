@@ -2595,9 +2595,13 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                     final Object object = globalContext.lookup(PERSISTENCE_UNIT_NAMING_CONTEXT + unitInfo.id);
                     globalContext.unbind(PERSISTENCE_UNIT_NAMING_CONTEXT + unitInfo.id);
 
-                    // close EMF so all resources are released
+                    // close EMF so all resources are released, the application may have closed it already
                     final ReloadableEntityManagerFactory remf = (ReloadableEntityManagerFactory) object;
-                    remf.close();
+                    try {
+                        remf.closeIfOpen();
+                    } catch (final Throwable t) {
+                        undeployException.getCauses().add(new Exception("persistence-unit: " + unitInfo.id + ": " + t.getMessage(), t));
+                    }
                     persistenceClassLoaderHandler.destroy(unitInfo.id);
                     remf.unregister();
                 } catch (final Throwable t) {

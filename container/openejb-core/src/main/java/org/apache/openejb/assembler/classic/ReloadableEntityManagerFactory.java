@@ -284,6 +284,16 @@ public class ReloadableEntityManagerFactory implements EntityManagerFactory, Ser
         }
     }
 
+    /**
+     * Closes the delegate unless it was never created or the application already closed it.
+     * Used by undeploy, {@link #close()} keeps the spec behaviour for application callers.
+     */
+    synchronized void closeIfOpen() {
+        if (delegate != null && delegate.isOpen()) {
+            delegate.close();
+        }
+    }
+
     @Override
     public String getName() {
         return "";
