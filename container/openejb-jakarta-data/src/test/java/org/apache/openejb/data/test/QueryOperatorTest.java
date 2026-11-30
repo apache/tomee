@@ -17,6 +17,8 @@
 package org.apache.openejb.data.test;
 
 import jakarta.annotation.Resource;
+import jakarta.data.Limit;
+import jakarta.data.Sort;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -32,10 +34,14 @@ import org.apache.openejb.testing.Module;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(ApplicationComposer.class)
@@ -271,5 +277,81 @@ public class QueryOperatorTest {
         } finally {
             utx.rollback();
         }
+    }
+
+    @Test
+    public void testFindFirst() throws Exception {
+        utx.begin();
+        try {
+            seedTasks();
+
+            assertEquals("Add feature X", repo.findFirstByCompletedFalseOrderByPriorityDesc().getTitle());
+
+            final List<Task> two = repo.findFirst2ByCompletedFalseOrderByPriorityAsc();
+            assertEquals(List.of("Add feature Y", "Fix login bug"), titles(two));
+
+            assertEquals("Fix logout bug",
+                repo.findFirstByTitleStartsWith("Fix", Sort.asc("priority")).orElseThrow().getTitle());
+            assertTrue(repo.findFirstByTitleStartsWith("ZZZ", Sort.asc("priority")).isEmpty());
+
+            assertEquals(List.of("Add feature X", "Refactor service", "Fix login bug"),
+                titles(repo.findFirst3OrderByPriorityDesc()));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void testFindFirstWithLimitIsRejected() throws Exception {
+        utx.begin();
+        try {
+            assertThrows(UnsupportedOperationException.class, () -> repo.findFirst2ByCompletedFalse(Limit.of(1)));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void testIgnoreCase() throws Exception {
+        utx.begin();
+        try {
+            seedTasks();
+
+            assertEquals(List.of("Fix login bug"), titles(repo.findByTitleIgnoreCase("fix LOGIN Bug")));
+            assertEquals(2, repo.findByTitleIgnoreCaseStartsWith("FIX").size());
+            assertEquals(Set.of("Add feature X", "Add feature Y", "Fix login bug", "Fix logout bug"),
+                new HashSet<>(titles(repo.findByTitleIgnoreCaseBetween("ADD", "FIX LOGOUT BUG"))));
+            assertEquals(2L, repo.countByDescriptionIgnoreCaseContains("FEATURE"));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void testNegatedOperators() throws Exception {
+        utx.begin();
+        try {
+            seedTasks();
+
+            assertEquals(Set.of(2, 4), priorities(repo.findByPriorityNotIn(List.of(1, 3, 5))));
+            assertEquals(3, repo.findByTitleNotLike("Fix%").size());
+            assertEquals(Set.of(1, 5), priorities(repo.findByPriorityNotBetween(2, 4)));
+            assertEquals(Set.of(1, 2, 4, 5), priorities(repo.findByPriorityNotEqual(3)));
+            assertEquals(Set.of(1, 2), priorities(repo.findByPriorityNotGreaterThan(2)));
+            assertEquals(Set.of(1, 3, 5), priorities(repo.findByCompletedNotTrue()));
+            assertEquals(Set.of(1, 4, 5), priorities(repo.findByTitleIgnoreCaseNotStartsWith("fix")));
+            assertEquals(Set.of(1, 2, 3), priorities(
+                repo.findByTitleIgnoreCaseNotIn(List.of("ADD FEATURE X", "refactor SERVICE"))));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    private static List<String> titles(final List<Task> tasks) {
+        return tasks.stream().map(Task::getTitle).toList();
+    }
+
+    private static Set<Integer> priorities(final List<Task> tasks) {
+        return tasks.stream().map(Task::getPriority).collect(Collectors.toSet());
     }
 }

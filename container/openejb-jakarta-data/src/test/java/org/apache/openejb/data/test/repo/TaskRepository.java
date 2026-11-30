@@ -27,6 +27,7 @@ import jakarta.data.repository.Repository;
 import org.apache.openejb.data.test.entity.Task;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface TaskRepository extends CrudRepository<Task, Long> {
@@ -76,4 +77,42 @@ public interface TaskRepository extends CrudRepository<Task, Long> {
 
     // Multiple order clauses in method name
     List<Task> findByCompletedFalseOrderByPriorityDescTitleAsc();
+
+    // First keyword
+    Task findFirstByCompletedFalseOrderByPriorityDesc();
+
+    List<Task> findFirst2ByCompletedFalseOrderByPriorityAsc();
+
+    Optional<Task> findFirstByTitleStartsWith(String prefix, Sort<Task> sort);
+
+    List<Task> findFirst3OrderByPriorityDesc();
+
+    // First and Limit must not be combined
+    List<Task> findFirst2ByCompletedFalse(Limit limit);
+
+    // IgnoreCase modifier
+    List<Task> findByTitleIgnoreCase(String title);
+
+    List<Task> findByTitleIgnoreCaseStartsWith(String prefix);
+
+    List<Task> findByTitleIgnoreCaseBetween(String low, String high);
+
+    long countByDescriptionIgnoreCaseContains(String text);
+
+    // Negated operators
+    List<Task> findByPriorityNotIn(List<Integer> priorities);
+
+    List<Task> findByTitleNotLike(String pattern);
+
+    List<Task> findByPriorityNotBetween(int low, int high);
+
+    List<Task> findByPriorityNotEqual(int priority);
+
+    List<Task> findByPriorityNotGreaterThan(int priority);
+
+    List<Task> findByCompletedNotTrue();
+
+    List<Task> findByTitleIgnoreCaseNotStartsWith(String prefix);
+
+    List<Task> findByTitleIgnoreCaseNotIn(List<String> titles);
 }

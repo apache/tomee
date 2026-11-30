@@ -16,6 +16,7 @@
  */
 package org.apache.openejb.data.handler;
 
+import jakarta.data.Limit;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
 import jakarta.data.page.impl.PageRecord;
@@ -550,8 +551,17 @@ public class RepositoryInvocationHandler implements InvocationHandler {
 
     private MethodMetadata analyzeMethod(final Method method) {
         // Try method name parsing
-        final MethodNameParser.ParsedQuery parsed = MethodNameParser.parse(method.getName());
+        final MethodNameParser.ParsedQuery parsed = MethodNameParser.parse(method.getName(), metadata.getEntityClass());
         if (parsed != null) {
+            if (parsed.first() > 0) {
+                for (final Class<?> type : method.getParameterTypes()) {
+                    if (Limit.class.isAssignableFrom(type) || PageRequest.class.isAssignableFrom(type)) {
+                        throw new UnsupportedOperationException("Method " + method.getName() + " on repository "
+                            + metadata.getRepositoryInterface().getName()
+                            + " must not combine the First keyword with a " + type.getSimpleName() + " parameter");
+                    }
+                }
+            }
             return new MethodMetadata(MethodMetadata.Strategy.METHOD_NAME, parsed);
         }
         return new MethodMetadata(MethodMetadata.Strategy.BUILTIN, null);

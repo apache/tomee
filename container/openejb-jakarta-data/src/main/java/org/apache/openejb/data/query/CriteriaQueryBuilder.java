@@ -22,7 +22,9 @@ import jakarta.data.page.PageRequest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 public final class CriteriaQueryBuilder {
@@ -85,6 +87,9 @@ public final class CriteriaQueryBuilder {
             return query;
         }
         applyPagination(query, args);
+        if (parsed.first() > 0) {
+            query.setMaxResults(parsed.first());
+        }
         return query;
     }
 
@@ -123,24 +128,45 @@ public final class CriteriaQueryBuilder {
             if (i > 0) {
                 jpql.append(c.connector() == MethodNameParser.Connector.OR ? " OR " : " AND ");
             }
-            final String paramName = "p" + i;
-            switch (c.operator()) {
-                case EQUAL -> jpql.append("e.").append(c.property()).append(" = :").append(paramName);
-                case GREATER_THAN -> jpql.append("e.").append(c.property()).append(" > :").append(paramName);
-                case GREATER_THAN_EQUAL -> jpql.append("e.").append(c.property()).append(" >= :").append(paramName);
-                case LESS_THAN -> jpql.append("e.").append(c.property()).append(" < :").append(paramName);
-                case LESS_THAN_EQUAL -> jpql.append("e.").append(c.property()).append(" <= :").append(paramName);
-                case LIKE, CONTAINS, STARTS_WITH, ENDS_WITH ->
-                    jpql.append("e.").append(c.property()).append(" LIKE :").append(paramName);
-                case NOT -> jpql.append("e.").append(c.property()).append(" <> :").append(paramName);
-                case NULL -> jpql.append("e.").append(c.property()).append(" IS NULL");
-                case NOT_NULL -> jpql.append("e.").append(c.property()).append(" IS NOT NULL");
-                case IN -> jpql.append("e.").append(c.property()).append(" IN :").append(paramName);
-                case BETWEEN -> jpql.append("e.").append(c.property()).append(" BETWEEN :").append(paramName)
-                    .append("a AND :").append(paramName).append("b");
-                case TRUE -> jpql.append("e.").append(c.property()).append(" = TRUE");
-                case FALSE -> jpql.append("e.").append(c.property()).append(" = FALSE");
-                default -> jpql.append("e.").append(c.property()).append(" = :").append(paramName);
+            appendCondition(jpql, c, "p" + i);
+        }
+    }
+
+    private static void appendCondition(final StringBuilder jpql, final MethodNameParser.Condition c,
+                                        final String paramName) {
+        // IgnoreCase compares the lower case form of the attribute with the parameters, which are
+        // bound in lower case (a LIKE pattern cannot be a function call in JPQL)
+        final boolean ignoreCase = c.ignoreCase() && c.operator().parameterCount() > 0;
+        final String property = ignoreCase ? "LOWER(e." + c.property() + ")" : "e." + c.property();
+        final String param = ":" + paramName;
+        final String not = c.negated() ? "NOT " : "";
+        switch (c.operator()) {
+            case LIKE, CONTAINS, STARTS_WITH, ENDS_WITH ->
+                jpql.append(property).append(' ').append(not).append("LIKE ").append(param);
+            case IN -> jpql.append(property).append(' ').append(not).append("IN ").append(param);
+            case BETWEEN -> jpql.append(property).append(' ').append(not).append("BETWEEN ").append(param)
+                .append("a AND ").append(param).append('b');
+            case NOT -> jpql.append(property).append(" <> ").append(param);
+            case NULL -> jpql.append(property).append(c.negated() ? " IS NOT NULL" : " IS NULL");
+            case NOT_NULL -> jpql.append(property).append(" IS NOT NULL");
+            case EQUAL -> jpql.append(property).append(c.negated() ? " <> " : " = ").append(param);
+            default -> {
+                // Comparisons and boolean literals have no NOT form of their own
+                if (c.negated()) {
+                    jpql.append("NOT (");
+                }
+                switch (c.operator()) {
+                    case GREATER_THAN -> jpql.append(property).append(" > ").append(param);
+                    case GREATER_THAN_EQUAL -> jpql.append(property).append(" >= ").append(param);
+                    case LESS_THAN -> jpql.append(property).append(" < ").append(param);
+                    case LESS_THAN_EQUAL -> jpql.append(property).append(" <= ").append(param);
+                    case TRUE -> jpql.append(property).append(" = TRUE");
+                    case FALSE -> jpql.append(property).append(" = FALSE");
+                    default -> jpql.append(property).append(" = ").append(param);
+                }
+                if (c.negated()) {
+                    jpql.append(')');
+                }
             }
         }
     }
@@ -174,8 +200,16 @@ public final class CriteriaQueryBuilder {
             if (paramCount == 1) {
                 Object value = args[paramIdx++];
                 if (c.operator() == MethodNameParser.Operator.IN
-                    && value instanceof java.util.Collection<?> col && col.isEmpty()) {
+                    && value instanceof Collection<?> col && col.isEmpty()) {
+                    if (c.negated()) {
+                        // the cached JPQL cannot drop the condition, and NOT IN () is not valid SQL
+                        throw new IllegalArgumentException("The collection for the NotIn condition on "
+                            + c.property() + " must not be empty");
+                    }
                     return false; // empty IN — query cannot match anything
+                }
+                if (c.ignoreCase()) {
+                    value = lowerCase(value);
                 }
                 if (c.operator() == MethodNameParser.Operator.CONTAINS) {
                     value = "%" + value + "%";
@@ -186,11 +220,26 @@ public final class CriteriaQueryBuilder {
                 }
                 query.setParameter("p" + i, value);
             } else if (paramCount == 2) {
-                query.setParameter("p" + i + "a", args[paramIdx++]);
-                query.setParameter("p" + i + "b", args[paramIdx++]);
+                final Object low = args[paramIdx++];
+                final Object high = args[paramIdx++];
+                query.setParameter("p" + i + "a", c.ignoreCase() ? lowerCase(low) : low);
+                query.setParameter("p" + i + "b", c.ignoreCase() ? lowerCase(high) : high);
             }
         }
         return true;
+    }
+
+    /**
+     * Lower cases a String, or the Strings of a collection, for an IgnoreCase condition.
+     */
+    private static Object lowerCase(final Object value) {
+        if (value instanceof String str) {
+            return str.toLowerCase(Locale.ROOT);
+        }
+        if (value instanceof Collection<?> col) {
+            return col.stream().map(CriteriaQueryBuilder::lowerCase).toList();
+        }
+        return value;
     }
 
     @SuppressWarnings("unchecked")
