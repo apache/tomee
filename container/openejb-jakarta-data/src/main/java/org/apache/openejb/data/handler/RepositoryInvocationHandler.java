@@ -66,16 +66,20 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     private final RepositoryMetadata metadata;
     private final ConcurrentHashMap<Method, MethodMetadata> methodCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Method, String> jpqlCache = new ConcurrentHashMap<>();
-    private final String findAllJpql;
-    private final String deleteAllJpql;
-    private final String countAllJpql;
-
     public RepositoryInvocationHandler(final RepositoryMetadata metadata) {
         this.metadata = metadata;
-        final String entityName = metadata.getEntityClass().getSimpleName();
-        this.findAllJpql = "SELECT e FROM " + entityName + " e";
-        this.deleteAllJpql = "DELETE FROM " + entityName;
-        this.countAllJpql = "SELECT COUNT(e) FROM " + entityName + " e";
+    }
+
+    private static String findAllJpql(final Class<?> entityClass) {
+        return "SELECT e FROM " + entityClass.getSimpleName() + " e";
+    }
+
+    private static String deleteAllJpql(final Class<?> entityClass) {
+        return "DELETE FROM " + entityClass.getSimpleName();
+    }
+
+    private static String countAllJpql(final Class<?> entityClass) {
+        return "SELECT COUNT(e) FROM " + entityClass.getSimpleName() + " e";
     }
 
     @Override
@@ -224,19 +228,19 @@ public class RepositoryInvocationHandler implements InvocationHandler {
                 if (method.isAnnotationPresent(Delete.class) && isCustomDeleteById(method)) {
                     return handleDeleteAnnotation(em, method, args);
                 }
-                handleDeleteById(em, args);
+                handleDeleteById(em, method, args);
                 return null;
             }
-            case "deleteAll": handleDeleteAll(em, args); return null;
-            case "count", "countAll": return handleCount(em);
-            case "existsById": return handleExistsById(em, args);
+            case "deleteAll": handleDeleteAll(em, method, args); return null;
+            case "count", "countAll": return handleCount(em, method);
+            case "existsById": return handleExistsById(em, method, args);
             default: break;
         }
 
         // Check annotations for custom methods
         if (method.isAnnotationPresent(Query.class)) {
             final String jpql = jpqlCache.computeIfAbsent(method,
-                m -> AnnotatedQueryExecutor.buildJpql(m, metadata.getEntityClass(), em));
+                m -> AnnotatedQueryExecutor.buildJpql(m, metadata.getEntityClass(method), em));
             return AnnotatedQueryExecutor.execute(em, method, args, jpql);
         }
 
@@ -258,8 +262,8 @@ public class RepositoryInvocationHandler implements InvocationHandler {
 
         if (method.isAnnotationPresent(Find.class)) {
             final String jpql = jpqlCache.computeIfAbsent(method,
-                m -> FindAnnotationExecutor.buildJpql(m, metadata.getEntityClass()));
-            return FindAnnotationExecutor.execute(em, method, args, metadata.getEntityClass(), jpql);
+                m -> FindAnnotationExecutor.buildJpql(m, metadata.getEntityClass(method)));
+            return FindAnnotationExecutor.execute(em, method, args, metadata.getEntityClass(method), jpql);
         }
 
         return handleCustomMethod(em, method, args);
@@ -355,7 +359,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
 
     private Object handleFindById(final EntityManager em, final Method method, final Object[] args) {
         final Object id = args[0];
-        final Object entity = em.find(metadata.getEntityClass(), id);
+        final Object entity = em.find(metadata.getEntityClass(method), id);
         if (Optional.class.isAssignableFrom(method.getReturnType())) {
             return Optional.ofNullable(entity);
         }
@@ -363,7 +367,8 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     }
 
     private Object handleFindAll(final EntityManager em, final Method method, final Object[] args) {
-        final String jpql = CriteriaQueryBuilder.appendSorts(findAllJpql, "e", CriteriaQueryBuilder.dynamicSorts(args));
+        final String jpql = CriteriaQueryBuilder.appendSorts(findAllJpql(metadata.getEntityClass(method)), "e",
+            CriteriaQueryBuilder.dynamicSorts(args));
         final TypedQuery<Object> query = em.createQuery(jpql, Object.class);
         CriteriaQueryBuilder.applyPagination(query, args);
 
@@ -371,7 +376,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
         final Class<?> returnType = method.getReturnType();
 
         if (Page.class.isAssignableFrom(returnType)) {
-            return buildPage(em, metadata.getEntityClass(), results, args, null);
+            return buildPage(em, metadata.getEntityClass(method), results, args, null);
         }
         if (Stream.class.isAssignableFrom(returnType)) {
             return results.stream();
@@ -393,27 +398,27 @@ public class RepositoryInvocationHandler implements InvocationHandler {
         }
     }
 
-    private void handleDeleteById(final EntityManager em, final Object[] args) {
+    private void handleDeleteById(final EntityManager em, final Method method, final Object[] args) {
         final Object id = args[0];
-        final Object entity = em.find(metadata.getEntityClass(), id);
+        final Object entity = em.find(metadata.getEntityClass(method), id);
         if (entity != null) {
             em.remove(entity);
         }
     }
 
-    private void handleDeleteAll(final EntityManager em, final Object[] args) {
+    private void handleDeleteAll(final EntityManager em, final Method method, final Object[] args) {
         if (args != null && args.length == 1) {
             for (final Object entity : asIterable(args[0])) {
                 removeEntity(em, entity);
             }
         } else {
-            em.createQuery(deleteAllJpql).executeUpdate();
+            em.createQuery(deleteAllJpql(metadata.getEntityClass(method))).executeUpdate();
         }
     }
 
     private Object handleDeleteAnnotation(final EntityManager em, final Method method, final Object[] args) {
         if (args == null || args.length < 1) {
-            em.createQuery(deleteAllJpql).executeUpdate();
+            em.createQuery(deleteAllJpql(metadata.getEntityClass(method))).executeUpdate();
             return null;
         }
 
@@ -431,7 +436,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
             final String jpql = jpqlCache.computeIfAbsent(method, m -> {
                 final java.lang.reflect.Parameter[] mp = m.getParameters();
                 final StringBuilder sb = new StringBuilder("DELETE FROM ")
-                    .append(metadata.getEntityClass().getSimpleName()).append(" e WHERE ");
+                    .append(metadata.getEntityClass(method).getSimpleName()).append(" e WHERE ");
                 final List<String> conds = new ArrayList<>();
                 for (int j = 0; j < mp.length; j++) {
                     final jakarta.data.repository.By by = mp[j].getAnnotation(jakarta.data.repository.By.class);
@@ -469,12 +474,12 @@ public class RepositoryInvocationHandler implements InvocationHandler {
         return null;
     }
 
-    private long handleCount(final EntityManager em) {
-        return em.createQuery(countAllJpql, Long.class).getSingleResult();
+    private long handleCount(final EntityManager em, final Method method) {
+        return em.createQuery(countAllJpql(metadata.getEntityClass(method)), Long.class).getSingleResult();
     }
 
-    private boolean handleExistsById(final EntityManager em, final Object[] args) {
-        return em.find(metadata.getEntityClass(), args[0]) != null;
+    private boolean handleExistsById(final EntityManager em, final Method method, final Object[] args) {
+        return em.find(metadata.getEntityClass(method), args[0]) != null;
     }
 
     // -- Custom method handling --
@@ -489,12 +494,12 @@ public class RepositoryInvocationHandler implements InvocationHandler {
             return switch (parsed.action()) {
                 case FIND -> {
                     final String jpql = jpqlCache.computeIfAbsent(method,
-                        m -> CriteriaQueryBuilder.buildFindJpql(metadata.getEntityClass(), parsed));
+                        m -> CriteriaQueryBuilder.buildFindJpql(metadata.getEntityClass(method), parsed));
                     yield executeFindQuery(em, method, jpql, parsed, args);
                 }
                 case DELETE -> {
                     final String jpql = jpqlCache.computeIfAbsent(method,
-                        m -> CriteriaQueryBuilder.buildDeleteJpql(metadata.getEntityClass(), parsed));
+                        m -> CriteriaQueryBuilder.buildDeleteJpql(metadata.getEntityClass(method), parsed));
                     final long deleted = CriteriaQueryBuilder.executeDelete(em, jpql, parsed, args);
                     final Class<?> rt = method.getReturnType();
                     if (rt == int.class || rt == Integer.class) {
@@ -504,12 +509,12 @@ public class RepositoryInvocationHandler implements InvocationHandler {
                 }
                 case COUNT -> {
                     final String jpql = jpqlCache.computeIfAbsent(method,
-                        m -> CriteriaQueryBuilder.buildCountJpql(metadata.getEntityClass(), parsed));
+                        m -> CriteriaQueryBuilder.buildCountJpql(metadata.getEntityClass(method), parsed));
                     yield CriteriaQueryBuilder.executeCount(em, jpql, parsed, args).getSingleResult();
                 }
                 case EXISTS -> {
                     final String jpql = jpqlCache.computeIfAbsent(method,
-                        m -> CriteriaQueryBuilder.buildCountJpql(metadata.getEntityClass(), parsed));
+                        m -> CriteriaQueryBuilder.buildCountJpql(metadata.getEntityClass(method), parsed));
                     yield CriteriaQueryBuilder.executeCount(em, jpql, parsed, args).getSingleResult() > 0;
                 }
             };
@@ -523,11 +528,11 @@ public class RepositoryInvocationHandler implements InvocationHandler {
     private Object executeFindQuery(final EntityManager em, final Method method,
                                     final String jpql,
                                     final MethodNameParser.ParsedQuery parsed, final Object[] args) {
-        final TypedQuery<?> query = CriteriaQueryBuilder.executeFind(em, metadata.getEntityClass(), jpql, parsed, args);
+        final TypedQuery<?> query = CriteriaQueryBuilder.executeFind(em, metadata.getEntityClass(method), jpql, parsed, args);
         final Class<?> returnType = method.getReturnType();
 
         if (Page.class.isAssignableFrom(returnType)) {
-            return buildPage(em, metadata.getEntityClass(), new ArrayList<>(query.getResultList()), args, parsed);
+            return buildPage(em, metadata.getEntityClass(method), new ArrayList<>(query.getResultList()), args, parsed);
         }
 
         if (List.class.isAssignableFrom(returnType) || Collection.class.isAssignableFrom(returnType)) {
@@ -552,7 +557,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
 
     private MethodMetadata analyzeMethod(final Method method) {
         // Try method name parsing
-        final MethodNameParser.ParsedQuery parsed = MethodNameParser.parse(method.getName(), metadata.getEntityClass());
+        final MethodNameParser.ParsedQuery parsed = MethodNameParser.parse(method.getName(), metadata.getEntityClass(method));
         if (parsed != null) {
             if (parsed.first() > 0) {
                 for (final Class<?> type : method.getParameterTypes()) {
@@ -881,7 +886,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
             final String countJpql = CriteriaQueryBuilder.buildCountJpql(entityClass, parsed);
             total = CriteriaQueryBuilder.executeCount(em, countJpql, parsed, args).getSingleResult();
         } else {
-            total = em.createQuery(countAllJpql, Long.class).getSingleResult();
+            total = em.createQuery(countAllJpql(entityClass), Long.class).getSingleResult();
         }
 
         return new PageRecord<>(pageRequest, content, total);

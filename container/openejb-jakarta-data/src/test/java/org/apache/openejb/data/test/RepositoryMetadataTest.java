@@ -16,13 +16,25 @@
  */
 package org.apache.openejb.data.test;
 
+import jakarta.data.page.Page;
+import jakarta.data.page.PageRequest;
 import jakarta.data.repository.BasicRepository;
+import jakarta.data.repository.By;
 import jakarta.data.repository.CrudRepository;
 import jakarta.data.repository.DataRepository;
+import jakarta.data.repository.Delete;
+import jakarta.data.repository.Insert;
+import jakarta.data.repository.Query;
 import jakarta.data.repository.Repository;
+import jakarta.data.repository.Save;
+import jakarta.data.repository.Update;
 import org.apache.openejb.data.meta.RepositoryMetadata;
 import org.apache.openejb.data.test.entity.Person;
+import org.apache.openejb.data.test.entity.Task;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -56,6 +68,48 @@ class RepositoryMetadataTest {
 
     @Repository(dataStore = "")
     interface EmptyDataStoreRepo extends DataRepository<Person, Long> {
+    }
+
+    @Repository
+    interface LifecycleRepo {
+        @Insert
+        void add(List<Person> people);
+
+        @Update
+        Person[] modify(Person... people);
+
+        @Save
+        Person store(Person person);
+
+        @Delete
+        void remove(Iterable<Person> people);
+
+        @Delete
+        long removeByName(@By("name") String name);
+
+        long countByAge(int age);
+    }
+
+    @Repository
+    interface MultipleEntityRepo {
+        @Insert
+        Person add(Person person);
+
+        @Insert
+        Task[] addAll(Task... tasks);
+
+        @Query("WHERE email = ?1")
+        Optional<Person> withEmail(String email);
+
+        Page<Task> findByPriority(int priority, PageRequest pageRequest);
+
+        long countByTitle(String title);
+    }
+
+    @Repository
+    interface QueryOnlyRepo {
+        @Query("SELECT COUNT(p) FROM Person p")
+        long countPeople();
     }
 
     // -- Tests: CrudRepository --
@@ -114,5 +168,39 @@ class RepositoryMetadataTest {
     void resolvesTypesFromIntermediateInterface() {
         final RepositoryMetadata meta = new RepositoryMetadata(ExtendedIntermediateRepo.class);
         assertEquals(Person.class, meta.getEntityClass());
+    }
+
+    // -- Tests: repositories without a DataRepository supertype --
+
+    @Test
+    void resolvesPrimaryEntityFromLifecycleMethods() throws Exception {
+        final RepositoryMetadata meta = new RepositoryMetadata(LifecycleRepo.class);
+        assertEquals(Person.class, meta.getEntityClass());
+        assertEquals(Person.class, meta.getEntityClass(LifecycleRepo.class.getMethod("countByAge", int.class)));
+    }
+
+    @Test
+    void lifecycleMethodsWithDifferentEntitiesHaveNoPrimaryEntity() throws Exception {
+        final RepositoryMetadata meta = new RepositoryMetadata(MultipleEntityRepo.class);
+        assertEquals(Object.class, meta.getEntityClass());
+        assertEquals(Person.class, meta.getEntityClass(MultipleEntityRepo.class.getMethod("add", Person.class)));
+        assertEquals(Task.class, meta.getEntityClass(MultipleEntityRepo.class.getMethod("addAll", Task[].class)));
+        assertEquals(Person.class, meta.getEntityClass(MultipleEntityRepo.class.getMethod("withEmail", String.class)));
+        assertEquals(Task.class, meta.getEntityClass(
+            MultipleEntityRepo.class.getMethod("findByPriority", int.class, PageRequest.class)));
+        assertEquals(Object.class, meta.getEntityClass(MultipleEntityRepo.class.getMethod("countByTitle", String.class)));
+    }
+
+    @Test
+    void repositoryWithoutLifecycleMethodsHasNoPrimaryEntity() throws Exception {
+        final RepositoryMetadata meta = new RepositoryMetadata(QueryOnlyRepo.class);
+        assertEquals(Object.class, meta.getEntityClass());
+        assertEquals(Object.class, meta.getEntityClass(QueryOnlyRepo.class.getMethod("countPeople")));
+    }
+
+    @Test
+    void supertypeEntityTakesPrecedence() throws Exception {
+        final RepositoryMetadata meta = new RepositoryMetadata(PersonCrudRepo.class);
+        assertEquals(Person.class, meta.getEntityClass(PersonCrudRepo.class.getMethod("findAll")));
     }
 }
