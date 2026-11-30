@@ -43,6 +43,7 @@ import org.apache.openejb.data.query.AnnotatedQueryExecutor;
 import org.apache.openejb.data.query.CriteriaQueryBuilder;
 import org.apache.openejb.data.query.FindAnnotationExecutor;
 import org.apache.openejb.data.query.MethodNameParser;
+import org.apache.openejb.data.query.ResultAdapter;
 import org.apache.openejb.loader.SystemInstance;
 
 import java.lang.reflect.InvocationHandler;
@@ -536,17 +537,15 @@ public class RepositoryInvocationHandler implements InvocationHandler {
         }
 
         if (Optional.class.isAssignableFrom(returnType)) {
-            final List<?> results = query.getResultList();
-            return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
+            return ResultAdapter.optionalResult(query.getResultList(), method);
         }
 
         if (returnType.isArray()) {
-            return query.getResultList().toArray();
+            return ResultAdapter.toArray(query.getResultList(), returnType.getComponentType());
         }
 
         // Single result
-        final List<?> results = query.getResultList();
-        return results.isEmpty() ? null : results.get(0);
+        return ResultAdapter.singleResult(query.getResultList(), method);
     }
 
     private MethodMetadata analyzeMethod(final Method method) {

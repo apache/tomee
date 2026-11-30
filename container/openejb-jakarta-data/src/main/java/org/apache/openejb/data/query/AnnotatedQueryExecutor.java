@@ -103,18 +103,15 @@ public final class AnnotatedQueryExecutor {
         }
 
         if (Optional.class.isAssignableFrom(returnType)) {
-            final List<?> results = query.getResultList();
-            return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
+            return ResultAdapter.optionalResult(query.getResultList(), method);
         }
 
         if (returnType.isArray()) {
-            final List<?> results = query.getResultList();
-            return results.toArray();
+            return ResultAdapter.toArray(query.getResultList(), returnType.getComponentType());
         }
 
         // Single result
-        final List<?> results = query.getResultList();
-        return results.isEmpty() ? null : results.get(0);
+        return ResultAdapter.singleResult(query.getResultList(), method);
     }
 
     /**
