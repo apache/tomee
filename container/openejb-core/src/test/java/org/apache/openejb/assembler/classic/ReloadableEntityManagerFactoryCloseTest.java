@@ -28,10 +28,12 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 
 /**
  * An application may close a container-managed {@code EntityManagerFactory} itself. Undeploy
- * must then not call {@code close()} on it a second time, which the providers reject with
+ * ({@code closeIfOpen()}) must then not call {@code close()} on it a second time, which the providers reject with
  * "Attempting to execute an operation on a closed EntityManagerFactory" and which made
  * {@code Assembler.destroyApplication} report an undeploy error.
  *
@@ -40,23 +42,55 @@ import static org.junit.Assert.assertEquals;
 public class ReloadableEntityManagerFactoryCloseTest {
 
     @Test
-    public void closeIsNotPropagatedToAnAlreadyClosedDelegate() {
+    public void undeployDoesNotCloseAnAlreadyClosedDelegate() {
         final AtomicInteger closeCalls = new AtomicInteger();
-        final EntityManagerFactory delegate = closeCountingEntityManagerFactory(closeCalls);
-
-        final ReloadableEntityManagerFactory remf = newReloadableEntityManagerFactory(delegate);
+        final ReloadableEntityManagerFactory remf = newReloadableEntityManagerFactory();
+        Reflections.set(remf, "delegate", closeCountingEntityManagerFactory(closeCalls));
 
         // the application closes the EMF itself
         remf.close();
         assertEquals(1, closeCalls.get());
 
-        // undeploy closes it again, which must be a no-op
-        remf.close();
-        assertEquals("close() must not be propagated to an already closed EntityManagerFactory",
-                1, closeCalls.get());
+        // undeploy must then not close it a second time
+        remf.closeIfOpen();
+        assertEquals("undeploy must not close an already closed EntityManagerFactory", 1, closeCalls.get());
     }
 
-    private ReloadableEntityManagerFactory newReloadableEntityManagerFactory(final EntityManagerFactory delegate) {
+    @Test
+    public void undeployClosesAnOpenDelegate() {
+        final AtomicInteger closeCalls = new AtomicInteger();
+        final ReloadableEntityManagerFactory remf = newReloadableEntityManagerFactory();
+        Reflections.set(remf, "delegate", closeCountingEntityManagerFactory(closeCalls));
+
+        remf.closeIfOpen();
+        assertEquals(1, closeCalls.get());
+    }
+
+    @Test
+    public void undeployDoesNotCreateTheDelegateOfAnUnusedLazyUnit() {
+        final ReloadableEntityManagerFactory remf = newReloadableEntityManagerFactory();
+
+        remf.closeIfOpen();
+        assertNull("closing an unused lazy unit must not create its EntityManagerFactory",
+                Reflections.get(remf, "delegate"));
+    }
+
+    @Test
+    public void applicationClosingTwiceGetsIllegalStateException() {
+        final AtomicInteger closeCalls = new AtomicInteger();
+        final ReloadableEntityManagerFactory remf = newReloadableEntityManagerFactory();
+        Reflections.set(remf, "delegate", closeCountingEntityManagerFactory(closeCalls));
+
+        remf.close();
+        try {
+            remf.close();
+            fail("EntityManagerFactory.close() on a closed factory must throw IllegalStateException");
+        } catch (final IllegalStateException expected) {
+            // spec behaviour, the application call is not swallowed
+        }
+    }
+
+    private ReloadableEntityManagerFactory newReloadableEntityManagerFactory() {
         final PersistenceUnitInfoImpl unitInfo = new PersistenceUnitInfoImpl();
         unitInfo.setPersistenceUnitName("close-test-unit");
         unitInfo.setProperties(new Properties());
@@ -67,15 +101,12 @@ public class ReloadableEntityManagerFactoryCloseTest {
                 "org.apache.openjpa.persistence.PersistenceProviderImpl", unitInfo,
                 getClass().getClassLoader(), null, false);
 
-        final ReloadableEntityManagerFactory remf =
-                new ReloadableEntityManagerFactory(getClass().getClassLoader(), callable, unitInfo);
-        Reflections.set(remf, "delegate", delegate);
-        return remf;
+        return new ReloadableEntityManagerFactory(getClass().getClassLoader(), callable, unitInfo);
     }
 
     /**
-     * A minimal {@code EntityManagerFactory} counting {@code close()} calls and reporting
-     * itself as closed afterwards, as the providers do.
+     * A minimal {@code EntityManagerFactory} counting {@code close()} calls, reporting itself
+     * as closed afterwards and rejecting a second {@code close()}, as the providers do.
      */
     private EntityManagerFactory closeCountingEntityManagerFactory(final AtomicInteger closeCalls) {
         final boolean[] open = {true};
@@ -83,6 +114,9 @@ public class ReloadableEntityManagerFactoryCloseTest {
         final InvocationHandler handler = (final Object proxy, final Method method, final Object[] args) -> {
             switch (method.getName()) {
                 case "close":
+                    if (!open[0]) {
+                        throw new IllegalStateException("closed");
+                    }
                     closeCalls.incrementAndGet();
                     open[0] = false;
                     return null;
