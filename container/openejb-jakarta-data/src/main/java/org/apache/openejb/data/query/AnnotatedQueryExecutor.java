@@ -17,6 +17,10 @@
 package org.apache.openejb.data.query;
 
 import jakarta.data.Sort;
+import jakarta.data.page.CursoredPage;
+import jakarta.data.page.Page;
+import jakarta.data.page.PageRequest;
+import jakarta.data.page.impl.PageRecord;
 import jakarta.data.repository.Param;
 import jakarta.data.repository.Query;
 import jakarta.persistence.EntityManager;
@@ -24,10 +28,14 @@ import jakarta.persistence.metamodel.EntityType;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -48,11 +56,51 @@ public final class AnnotatedQueryExecutor {
     /**
      * Builds the JPQL string for a @Query-annotated method. Cacheable — depends only on
      * the annotation value and entity class. The first call requires an EntityManager
-     * for JDQL field reference qualification; subsequent calls use the cached result.
+     * to resolve the entity names and attributes of the JDQL query; subsequent calls use the cached result.
+     *
+     * <p>A select statement without a from clause queries the entity the method returns, or the primary
+     * entity of the repository if the method does not return an entity.</p>
      */
     public static String buildJpql(final Method method, final Class<?> entityClass, final EntityManager em) {
         final Query queryAnnotation = method.getAnnotation(Query.class);
-        return expandJdqlToJpql(queryAnnotation.value(), entityClass, em);
+        final Map<String, Set<String>> attributesByEntity = new HashMap<>();
+        final Map<Class<?>, String> entityNames = new HashMap<>();
+        if (em != null) {
+            try {
+                for (final EntityType<?> entityType : em.getMetamodel().getEntities()) {
+                    final Set<String> attributes = new HashSet<>();
+                    entityType.getAttributes().forEach(attribute -> attributes.add(attribute.getName()));
+                    attributesByEntity.put(entityType.getName(), attributes);
+                    entityNames.put(entityType.getJavaType(), entityType.getName());
+                }
+            } catch (final RuntimeException e) {
+                // no metamodel, attribute references are left unqualified
+            }
+        }
+
+        final Class<?> resultClass = resultClass(method);
+        final String entityName = resultClass != null && entityNames.containsKey(resultClass)
+            ? entityNames.get(resultClass)
+            : entityNames.getOrDefault(entityClass, entityClass.getSimpleName());
+        return JdqlTranslator.toJpql(queryAnnotation.value(), entityName,
+            name -> attributesByEntity.getOrDefault(name, Set.of()));
+    }
+
+    /**
+     * Returns the class of the results of a method: the component type of an array, the type argument
+     * of a {@code List}, {@code Optional}, {@code Page} or {@code Stream}, or the return type itself.
+     */
+    static Class<?> resultClass(final Method method) {
+        final Type type = method.getGenericReturnType();
+        if (type instanceof Class<?> clazz) {
+            return clazz.isArray() ? clazz.getComponentType() : clazz;
+        }
+        if (type instanceof ParameterizedType parameterized
+            && parameterized.getActualTypeArguments().length == 1
+            && parameterized.getActualTypeArguments()[0] instanceof Class<?> argument) {
+            return argument;
+        }
+        return null;
     }
 
     /**
@@ -60,28 +108,105 @@ public final class AnnotatedQueryExecutor {
      */
     public static Object execute(final EntityManager em, final Method method, final Object[] args,
                                   final String jpql) {
-        final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
+        final Class<?> returnType = method.getReturnType();
+        if (JdqlTranslator.isUpdateOrDelete(jpql)) {
+            final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
+            bindParameters(query, method, args, jpql);
+            return updateCount(returnType, query.executeUpdate());
+        }
 
-        // Bind parameters
-        if (args != null) {
-            final Parameter[] parameters = method.getParameters();
-            int ordinal = 1;
-            for (int i = 0; i < parameters.length; i++) {
-                if (CriteriaQueryBuilder.isSpecialParameter(parameters[i].getType())) {
-                    continue;
-                }
-                final Param param = parameters[i].getAnnotation(Param.class);
-                if (param != null) {
+        if (CursoredPage.class.isAssignableFrom(returnType)) {
+            throw new UnsupportedOperationException("Cursor-based pagination is not supported for the @Query method "
+                + method.getDeclaringClass().getName() + "." + method.getName());
+        }
+
+        final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
+        bindParameters(query, method, args, jpql);
+        CriteriaQueryBuilder.applyPagination(query, args);
+
+        if (Page.class.isAssignableFrom(returnType)) {
+            final PageRequest pageRequest = pageRequest(args);
+            final List<?> content = query.getResultList();
+            long total = -1;
+            if (pageRequest.requestTotal()) {
+                final String countJpql = JdqlTranslator.countQuery(jpql);
+                final jakarta.persistence.Query countQuery = em.createQuery(countJpql);
+                bindParameters(countQuery, method, args, countJpql);
+                total = ((Number) countQuery.getSingleResult()).longValue();
+            }
+            return new PageRecord<>(pageRequest, content, total);
+        }
+
+        return adaptResult(method, query);
+    }
+
+    /**
+     * Binds the arguments of the invocation to the parameters of the query. A method parameter binds to the
+     * named parameter of its {@link Param} annotation, or, if the query has named parameters, to the named
+     * parameter of the same name, which requires compilation with {@code -parameters}. Otherwise it binds
+     * to the ordinal parameter of its position.
+     */
+    private static void bindParameters(final jakarta.persistence.Query query, final Method method,
+                                       final Object[] args, final String jpql) {
+        if (args == null) {
+            return;
+        }
+        final Set<String> named = JdqlTranslator.namedParameters(jpql);
+        final Parameter[] parameters = method.getParameters();
+        int ordinal = 1;
+        for (int i = 0; i < parameters.length; i++) {
+            if (CriteriaQueryBuilder.isSpecialParameter(parameters[i].getType())) {
+                continue;
+            }
+            final Param param = parameters[i].getAnnotation(Param.class);
+            if (param != null) {
+                if (named.contains(param.value())) {
                     query.setParameter(param.value(), args[i]);
-                } else {
-                    query.setParameter(ordinal++, args[i]);
+                }
+            } else if (!named.isEmpty()) {
+                if (!parameters[i].isNamePresent()) {
+                    throw new UnsupportedOperationException("The parameter " + (i + 1) + " of the @Query method "
+                        + method.getDeclaringClass().getName() + "." + method.getName()
+                        + " needs a @Param annotation, or the repository must be compiled with -parameters");
+                }
+                if (named.contains(parameters[i].getName())) {
+                    query.setParameter(parameters[i].getName(), args[i]);
+                }
+            } else {
+                query.setParameter(ordinal++, args[i]);
+            }
+        }
+    }
+
+    /**
+     * Converts the number of entities an update or delete statement affected to the return type of the method.
+     */
+    static Object updateCount(final Class<?> returnType, final int count) {
+        if (returnType.equals(void.class) || returnType.equals(Void.class)) {
+            return null;
+        }
+        if (returnType.equals(int.class) || returnType.equals(Integer.class)) {
+            return count;
+        }
+        if (returnType.equals(long.class) || returnType.equals(Long.class)) {
+            return (long) count;
+        }
+        if (returnType.equals(boolean.class) || returnType.equals(Boolean.class)) {
+            return count > 0;
+        }
+        throw new UnsupportedOperationException("The return type of an update or delete @Query method must be "
+            + "void, int or long, not " + returnType.getName());
+    }
+
+    private static PageRequest pageRequest(final Object[] args) {
+        if (args != null) {
+            for (final Object arg : args) {
+                if (arg instanceof PageRequest pageRequest) {
+                    return pageRequest;
                 }
             }
         }
-
-        CriteriaQueryBuilder.applyPagination(query, args);
-
-        return adaptResult(method, query);
+        return PageRequest.ofPage(1);
     }
 
     /**
@@ -122,9 +247,12 @@ public final class AnnotatedQueryExecutor {
             return null;
         }
 
-        if (returnType.equals(long.class) || returnType.equals(Long.class)
-            || returnType.equals(int.class) || returnType.equals(Integer.class)) {
-            return query.getSingleResult();
+        if (returnType.equals(long.class) || returnType.equals(Long.class)) {
+            return ((Number) query.getSingleResult()).longValue();
+        }
+
+        if (returnType.equals(int.class) || returnType.equals(Integer.class)) {
+            return ((Number) query.getSingleResult()).intValue();
         }
 
         if (returnType.equals(boolean.class) || returnType.equals(Boolean.class)) {
@@ -149,92 +277,5 @@ public final class AnnotatedQueryExecutor {
 
         // Single result
         return ResultAdapter.singleResult(query.getResultList(), method);
-    }
-
-    /**
-     * Expands JDQL shorthand to full JPQL.
-     * JDQL allows queries starting with FROM, WHERE, or ORDER BY without SELECT.
-     * JDQL also allows unqualified field references which need the entity alias prefix.
-     */
-    static String expandJdqlToJpql(final String jdql, final Class<?> entityClass, final EntityManager em) {
-        final String trimmed = jdql.stripLeading();
-        final String upper = trimmed.toUpperCase();
-        final String entityName = entityClass.getSimpleName();
-        boolean expanded = false;
-        String result;
-
-        if (upper.startsWith("WHERE ") || upper.startsWith("WHERE(")) {
-            result = "SELECT e FROM " + entityName + " e " + trimmed;
-            expanded = true;
-        } else if (upper.startsWith("FROM ")) {
-            final String afterFrom = trimmed.substring(5).stripLeading();
-            final int spaceIdx = afterFrom.indexOf(' ');
-            if (spaceIdx > 0) {
-                final String fromEntity = afterFrom.substring(0, spaceIdx);
-                final String rest = afterFrom.substring(spaceIdx).stripLeading();
-                if (rest.toUpperCase().startsWith("WHERE ")
-                    || rest.toUpperCase().startsWith("ORDER ")
-                    || rest.toUpperCase().startsWith("GROUP ")
-                    || rest.toUpperCase().startsWith("HAVING ")) {
-                    result = "SELECT e FROM " + fromEntity + " e " + rest;
-                    expanded = true;
-                } else {
-                    result = "SELECT e " + trimmed;
-                    expanded = false;
-                }
-            } else {
-                result = "SELECT e " + trimmed;
-                expanded = false;
-            }
-        } else if (upper.startsWith("ORDER BY ")) {
-            result = "SELECT e FROM " + entityName + " e " + trimmed;
-            expanded = true;
-        } else {
-            result = jdql;
-        }
-
-        // For JDQL-expanded queries, qualify unqualified field references with the entity alias "e."
-        if (expanded && em != null) {
-            result = qualifyFieldReferences(result, entityClass, em);
-        }
-
-        return result;
-    }
-
-    /**
-     * Qualifies unqualified field references in JPQL with the entity alias "e.".
-     * Uses JPA metamodel to discover entity attribute names.
-     */
-    private static String qualifyFieldReferences(final String jpql, final Class<?> entityClass, final EntityManager em) {
-        final Set<String> fieldNames = new HashSet<>();
-        try {
-            final EntityType<?> entityType = em.getMetamodel().entity(entityClass);
-            entityType.getAttributes().forEach(attr -> fieldNames.add(attr.getName()));
-        } catch (final Exception e) {
-            return jpql;
-        }
-
-        if (fieldNames.isEmpty()) {
-            return jpql;
-        }
-
-        String result = jpql;
-        for (final String field : fieldNames) {
-            final Pattern pattern = Pattern.compile("(?<![.\\w])" + Pattern.quote(field) + "(?![\\w])");
-            final Matcher matcher = pattern.matcher(result);
-            final StringBuilder sb = new StringBuilder();
-            while (matcher.find()) {
-                final int start = matcher.start();
-                if (start > 0 && result.charAt(start - 1) == '.') {
-                    matcher.appendReplacement(sb, Matcher.quoteReplacement(field));
-                } else {
-                    matcher.appendReplacement(sb, "e." + Matcher.quoteReplacement(field));
-                }
-            }
-            matcher.appendTail(sb);
-            result = sb.toString();
-        }
-
-        return result;
     }
 }

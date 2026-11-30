@@ -30,6 +30,8 @@
 
   <properties>
     <tomee.build.name>${project.groupId}.container.jakarta.data</tomee.build.name>
+    <!-- the tests bind @Query named parameters by method parameter name -->
+    <maven.compiler.parameters>true</maven.compiler.parameters>
   </properties>
 
   <dependencies>
