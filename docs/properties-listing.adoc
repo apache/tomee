@@ -643,7 +643,7 @@ The properties in this section are system properties. Unless noted otherwise, se
 |`+openejb.forceReadOnlyAppNamingContext+`
 |bool
 |`+false+`
-|Makes the JNDI naming contexts of deployed beans read-only after deployment.
+|Makes the JNDI naming contexts of deployed beans (`java:comp`) and the application naming context (`java:app`) read-only after deployment, as required by EE.5.3.4. Can also be set per application in its application properties, which take precedence over the system property.
 
 |`+openejb.jndiExceptionOnFailedWrite+`
 |bool

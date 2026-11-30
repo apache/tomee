@@ -282,7 +282,7 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
     public static final String TIMER_STORE_CLASS = "timerStore.class";
     private static final ReentrantLock lock = new ReentrantLock(true);
     public static final String OPENEJB_TIMERS_ON = "openejb.timers.on";
-    static final String FORCE_READ_ONLY_APP_NAMING = "openejb.forceReadOnlyAppNamingContext";
+    public static final String FORCE_READ_ONLY_APP_NAMING = "openejb.forceReadOnlyAppNamingContext";
 
     public static final Class<?>[] VALIDATOR_FACTORY_INTERFACES = new Class<?>[]{ValidatorFactory.class, Serializable.class};
     public static final Class<?>[] VALIDATOR_INTERFACES = new Class<?>[]{Validator.class};
@@ -835,6 +835,11 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                 }
 
                 final AppContext appContext = new AppContext(appInfo.appId, SystemInstance.get(), classLoader, globalJndiContext, appJndiContext, appInfo.standaloneModule);
+                //required by spec EE.5.3.4, applied once the deployments exist - see setAppNamingContextReadOnly
+                appContext.setReadOnlyAppNamingContext(isReadOnlyAppNaming(appInfo));
+                // isSkip defers the web modules of an ear to the web app builders, so the application
+                // naming context has to stay writable until the last of them has been started
+                appContext.setPendingLateModules(appInfo.webAppAlone ? 0 : appInfo.webApps.size());
                 for (final Entry<Object, Object> entry : appInfo.properties.entrySet()) {
                     if (! Module.class.isInstance(entry.getValue())) {
                         appContext.getProperties().put(entry.getKey(), entry.getValue());
@@ -1009,6 +1014,11 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                 }
 
                 startEjbs(start, allDeployments);
+                if (start) {
+                    // the containers bind comp/EJBContext and friends into the bean encs while
+                    // deploying, so the naming contexts can only be closed once startEjbs is done
+                    setAppNamingContextReadOnly(appContext, allDeployments);
+                }
 
                 // App Client
                 for (final ClientInfo clientInfo : appInfo.clients) {
@@ -1093,11 +1103,6 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                 systemInstance.fireEvent(new AssemblerAfterApplicationCreated(appInfo, appContext, allDeployments));
                 logger.info("createApplication.success", appInfo.path);
 
-                //required by spec EE.5.3.4
-                if(setAppNamingContextReadOnly(allDeployments)) {
-                    logger.info("createApplication.naming", appInfo.path);
-                }
-
                 return appContext;
             } catch (final ValidationException | DeploymentException ve) {
                 // these are not wrapped, but the partially deployed application still has to be
@@ -1125,20 +1130,63 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
         }
     }
 
-    boolean setAppNamingContextReadOnly(final List<BeanContext> allDeployments) {
-        if("true".equals(SystemInstance.get().getProperty(FORCE_READ_ONLY_APP_NAMING, "false"))) {
-            for(BeanContext beanContext : allDeployments) {
-                Context ctx = beanContext.getJndiContext();
-             
-                if(IvmContext.class.isInstance(ctx)) {
-                    IvmContext.class.cast(ctx).setReadOnly(true);
-                } else if(ContextHandler.class.isInstance(ctx)) {
-                    ContextHandler.class.cast(ctx).setReadOnly();
-                }
-            }
-            return true;
+    /**
+     * Marks the component naming contexts of the deployments that were just started read only, as
+     * required by EE.5.3.4 and Enterprise Beans 10.4.4. It has to be called once per deployment pass
+     * of the application, after the beans of that pass are started: by createApplication, then by the
+     * web app builder for each web module of an ear, which {@link #isSkip} defers to it. A pass without
+     * any bean still has to be reported, an empty list is fine.
+     *
+     * It cannot run at the end of createApplication: the containers bind comp/EJBContext,
+     * comp/WebServiceContext and comp/TimerService into each bean enc while deploying, and the beans
+     * of the web modules of an ear are only deployed afterwards.
+     *
+     * Marking a bean enc already marks the application scoped subtree it federates (java:app). The
+     * container still binds app/&lt;module&gt;/&lt;bean&gt; for later passes, because {@link JndiBuilder}
+     * goes through the root application context, which only refuses writes once it is marked itself.
+     * That root is also the java:app seen outside of a bean, so it is marked on the last pass.
+     *
+     * @return true if anything was marked read only
+     */
+    public boolean setAppNamingContextReadOnly(final AppContext appContext, final List<BeanContext> deployments) {
+        if (appContext == null || !appContext.isReadOnlyAppNamingContext()) {
+            return false;
         }
-        return false;
+
+        for (final BeanContext beanContext : deployments) {
+            markReadOnly(beanContext.getJndiContext());
+        }
+
+        if (appContext.lastModuleDeployed()) {
+            markReadOnly(appContext.getAppJndiContext());
+            logger.info("createApplication.naming", appContext.getId());
+        }
+        return true;
+    }
+
+    /**
+     * Off by default: making the component naming context read only is what the specification
+     * requires, but turning it on for everyone would break the applications that write into their
+     * own naming context after deployment. It stays opt-in until that can be a release wide
+     * behaviour change.
+     *
+     * The application scoped setting wins over the container wide one so a single application can
+     * opt in or out without the whole container following it.
+     */
+    static boolean isReadOnlyAppNaming(final AppInfo appInfo) {
+        final String globalDefault = SystemInstance.get().getProperty(FORCE_READ_ONLY_APP_NAMING, "false");
+        final String value = appInfo == null
+                ? globalDefault
+                : appInfo.properties.getProperty(FORCE_READ_ONLY_APP_NAMING, globalDefault);
+        return Boolean.parseBoolean(value);
+    }
+
+    private static void markReadOnly(final Context ctx) {
+        if (IvmContext.class.isInstance(ctx)) {
+            IvmContext.class.cast(ctx).setReadOnly(true);
+        } else if (ContextHandler.class.isInstance(ctx)) {
+            ContextHandler.class.cast(ctx).setReadOnly();
+        }
     }
 
     private List<String> getDuplicates(final AppInfo appInfo) {
