@@ -893,9 +893,11 @@ public class RepositoryInvocationHandler implements InvocationHandler {
             pageRequest = PageRequest.ofPage(1);
         }
 
-        // Count total - use the same conditions as the finder query if available
+        // Count total - use the same conditions as the finder query if available, -1 when not requested
         final long total;
-        if (parsed != null && !parsed.conditions().isEmpty()) {
+        if (!pageRequest.requestTotal()) {
+            total = -1;
+        } else if (parsed != null && !parsed.conditions().isEmpty()) {
             final String countJpql = CriteriaQueryBuilder.buildCountJpql(entityClass, parsed);
             total = CriteriaQueryBuilder.executeCount(em, countJpql, parsed, args).getSingleResult();
         } else {

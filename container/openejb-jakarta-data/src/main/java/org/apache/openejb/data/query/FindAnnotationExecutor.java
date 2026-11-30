@@ -101,9 +101,16 @@ public final class FindAnnotationExecutor {
         CriteriaQueryBuilder.applyPagination(query, args);
 
         if (Page.class.isAssignableFrom(method.getReturnType())) {
-            final TypedQuery<Long> countQuery = em.createQuery(buildCountJpql(jpql), Long.class);
-            bindParameters(countQuery, method, args);
-            return new PageRecord<>(pageRequest(args), query.getResultList(), countQuery.getSingleResult());
+            final PageRequest pageRequest = pageRequest(args);
+            final List<T> content = query.getResultList();
+            // the total is only counted when the page request asks for it, -1 means it is unavailable
+            long total = -1;
+            if (pageRequest.requestTotal()) {
+                final TypedQuery<Long> countQuery = em.createQuery(buildCountJpql(jpql), Long.class);
+                bindParameters(countQuery, method, args);
+                total = countQuery.getSingleResult();
+            }
+            return new PageRecord<>(pageRequest, content, total);
         }
 
         return adaptResult(method, query);

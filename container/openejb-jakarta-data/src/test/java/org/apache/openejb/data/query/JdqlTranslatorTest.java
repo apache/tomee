@@ -33,6 +33,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdqlTranslatorTest {
 
+    @Test
+    void collectsOrdinalParametersOutsideOfLiterals() {
+        assertEquals(Set.of(2, 4), JdqlTranslator.ordinalParameters(
+            "SELECT t FROM Task t WHERE t.priority >= ?2 AND t.title <> '?3' AND t.priority <= ?4"));
+        assertEquals(4, JdqlTranslator.maxOrdinalParameter("WHERE a = ?4 AND b = ?1"));
+        assertTrue(JdqlTranslator.ordinalParameters("WHERE a = :a").isEmpty());
+        assertEquals(0, JdqlTranslator.maxOrdinalParameter("WHERE a = 1"));
+    }
+
+    @Test
+    void compactsOrdinalParametersWithGaps() {
+        assertEquals("WHERE a >= ?1 AND b <> '?3' AND c <= ?2 OR d = ?1",
+            JdqlTranslator.compactOrdinals("WHERE a >= ?2 AND b <> '?3' AND c <= ?4 OR d = ?2"));
+        assertEquals("WHERE a = ?1 AND b = ?2", JdqlTranslator.compactOrdinals("WHERE a = ?1 AND b = ?2"));
+        assertEquals("WHERE a = ?2 AND b = ?1", JdqlTranslator.compactOrdinals("WHERE a = ?2 AND b = ?1"));
+        assertEquals("WHERE a = :a", JdqlTranslator.compactOrdinals("WHERE a = :a"));
+    }
+
     private static final Function<String, Set<String>> ATTRIBUTES = name -> Map.of(
         "AsciiCharacter", Set.of("id", "hexadecimal", "isOdd", "thisCharacter", "numericValue"),
         "Box", Set.of("boxIdentifier", "length", "width", "height"),

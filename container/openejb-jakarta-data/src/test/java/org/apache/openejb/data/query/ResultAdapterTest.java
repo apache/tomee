@@ -16,11 +16,14 @@
  */
 package org.apache.openejb.data.query;
 
+import jakarta.data.exceptions.DataException;
 import jakarta.data.exceptions.EmptyResultException;
 import jakarta.data.exceptions.NonUniqueResultException;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -92,6 +95,37 @@ class ResultAdapterTest {
 
     @Test
     void toArrayRejectsIncompatibleElements() {
-        assertThrows(IllegalArgumentException.class, () -> ResultAdapter.toArray(Arrays.asList("x"), Long.class));
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(Arrays.asList("x"), Long.class));
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(Arrays.asList(1L), String.class));
+    }
+
+    @Test
+    void toArrayNarrowsNumbersThatFit() {
+        // COUNT and SUM results are Long, a repository method can return them as int[]
+        assertArrayEquals(new int[]{3, 4}, (int[]) ResultAdapter.toArray(List.of(3L, 4L), int.class));
+        assertArrayEquals(new Integer[]{3}, (Integer[]) ResultAdapter.toArray(List.of(3L), Integer.class));
+        assertArrayEquals(new short[]{7}, (short[]) ResultAdapter.toArray(List.of(new BigDecimal("7.0")), short.class));
+        assertArrayEquals(new long[]{5L}, (long[]) ResultAdapter.toArray(List.of(5), long.class));
+        assertArrayEquals(new double[]{1.5, 2.0}, (double[]) ResultAdapter.toArray(List.of(1.5f, 2L), double.class),
+            0.0);
+        assertArrayEquals(new BigInteger[]{BigInteger.TEN},
+            (BigInteger[]) ResultAdapter.toArray(List.of(10L), BigInteger.class));
+        assertArrayEquals(new BigDecimal[]{BigDecimal.valueOf(2)},
+            (BigDecimal[]) ResultAdapter.toArray(List.of(2L), BigDecimal.class));
+    }
+
+    @Test
+    void toArrayRejectsNumbersThatDoNotFit() {
+        assertThrows(DataException.class,
+            () -> ResultAdapter.toArray(List.of((long) Integer.MAX_VALUE + 1), int.class));
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(List.of(1.5d), long.class));
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(List.of(Double.NaN), int.class));
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(List.of(1), boolean.class));
+    }
+
+    @Test
+    void toArrayRejectsNullForPrimitiveComponentType() {
+        assertThrows(DataException.class, () -> ResultAdapter.toArray(Arrays.asList(1L, null), long.class));
+        assertArrayEquals(new Long[]{1L, null}, (Long[]) ResultAdapter.toArray(Arrays.asList(1L, null), Long.class));
     }
 }

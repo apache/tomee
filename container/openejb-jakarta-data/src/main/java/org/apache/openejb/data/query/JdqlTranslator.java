@@ -44,6 +44,9 @@ public final class JdqlTranslator {
 
     private static final Set<String> CLAUSE_KEYWORDS = Set.of("SELECT", "FROM", "WHERE", "GROUP", "HAVING", "ORDER");
 
+    private static final Set<String> ALIAS_TERMINATORS = Set.of("WHERE", "ORDER", "GROUP", "HAVING", "JOIN",
+        "LEFT", "INNER", "OUTER", "FETCH", "UNION");
+
     private JdqlTranslator() {
     }
 
@@ -227,17 +230,87 @@ public final class JdqlTranslator {
      * Returns the highest position of the ordinal parameters ({@code ?1}) of a query, {@code 0} if it has none.
      */
     public static int maxOrdinalParameter(final String jpql) {
-        final List<Token> tokens = tokenize(jpql);
         int max = 0;
-        for (int i = 0; i + 1 < tokens.size(); i++) {
-            final Token next = tokens.get(i + 1);
-            if ("?".equals(tokens.get(i).text()) && tokens.get(i).kind() == Kind.OTHER
-                && next.kind() == Kind.IDENTIFIER && next.start() == tokens.get(i).end()
-                && next.text().chars().allMatch(Character::isDigit)) {
-                max = Math.max(max, Integer.parseInt(next.text()));
-            }
+        for (final int position : ordinalParameters(jpql)) {
+            max = Math.max(max, position);
         }
         return max;
+    }
+
+    /**
+     * Returns the positions of the ordinal parameters ({@code ?1}) of a query, in the order of their first use.
+     */
+    public static Set<Integer> ordinalParameters(final String jpql) {
+        final List<Token> tokens = tokenize(jpql);
+        final Set<Integer> positions = new LinkedHashSet<>();
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (isOrdinalMarker(tokens.get(i), tokens.get(i + 1))) {
+                positions.add(Integer.parseInt(tokens.get(i + 1).text()));
+            }
+        }
+        return positions;
+    }
+
+    /**
+     * Renumbers the ordinal parameters of a query by their rank, so that they start at {@code ?1} and have no gaps,
+     * for example {@code ?2 ... ?4} becomes {@code ?1 ... ?2}. A query whose ordinal parameters already have no
+     * gaps is returned unchanged.
+     */
+    public static String compactOrdinals(final String jpql) {
+        final List<Integer> positions = ordinalParameters(jpql).stream().sorted().toList();
+        if (positions.isEmpty() || positions.get(positions.size() - 1) == positions.size()) {
+            return jpql;
+        }
+        final List<Token> tokens = tokenize(jpql);
+        final StringBuilder result = new StringBuilder(jpql);
+        for (int i = tokens.size() - 2; i >= 0; i--) {
+            final Token next = tokens.get(i + 1);
+            if (isOrdinalMarker(tokens.get(i), next)) {
+                result.replace(next.start(), next.end(),
+                    String.valueOf(positions.indexOf(Integer.parseInt(next.text())) + 1));
+            }
+        }
+        return result.toString();
+    }
+
+    private static boolean isOrdinalMarker(final Token token, final Token next) {
+        return "?".equals(token.text()) && token.kind() == Kind.OTHER
+            && next.kind() == Kind.IDENTIFIER && next.start() == token.end()
+            && next.text().chars().allMatch(Character::isDigit);
+    }
+
+    /**
+     * Returns the identification variable of the entity of the first from clause of the statement itself,
+     * ignoring string literals and subqueries, or {@code null} when the entity has none.
+     */
+    public static String entityAlias(final String jpql) {
+        final List<Token> tokens = tokenize(jpql);
+        for (int i = 0; i < tokens.size(); i++) {
+            final Token token = tokens.get(i);
+            if (token.depth() != 0 || token.kind() != Kind.IDENTIFIER || !"FROM".equals(token.upper())
+                || i > 0 && tokens.get(i - 1).isDot()) {
+                continue;
+            }
+            // the entity name, which can be qualified
+            int next = i + 1;
+            if (next >= tokens.size() || tokens.get(next).kind() != Kind.IDENTIFIER) {
+                return null;
+            }
+            next++;
+            while (next + 1 < tokens.size() && tokens.get(next).isDot()
+                && tokens.get(next + 1).kind() == Kind.IDENTIFIER) {
+                next += 2;
+            }
+            if (next < tokens.size() && "AS".equals(tokens.get(next).upper())) {
+                next++;
+            }
+            if (next >= tokens.size() || tokens.get(next).kind() != Kind.IDENTIFIER
+                || ALIAS_TERMINATORS.contains(tokens.get(next).upper())) {
+                return null;
+            }
+            return tokens.get(next).text();
+        }
+        return null;
     }
 
     /**

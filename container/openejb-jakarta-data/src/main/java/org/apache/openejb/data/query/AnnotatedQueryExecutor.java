@@ -38,17 +38,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class AnnotatedQueryExecutor {
-
-    private static final Pattern FROM_ENTITY =
-        Pattern.compile("\\bFROM\\s+[\\w$.]+(?:\\s+(?:AS\\s+)?([\\w$]+))?", Pattern.CASE_INSENSITIVE);
-
-    private static final Set<String> CLAUSE_KEYWORDS = Set.of("WHERE", "ORDER", "GROUP", "HAVING", "JOIN",
-        "LEFT", "INNER", "OUTER", "FETCH");
 
     private AnnotatedQueryExecutor() {
     }
@@ -110,7 +102,8 @@ public final class AnnotatedQueryExecutor {
                                   final String jpql, final Class<?> entityClass) {
         final Class<?> returnType = method.getReturnType();
         if (JdqlTranslator.isUpdateOrDelete(jpql)) {
-            final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
+            final jakarta.persistence.Query query =
+                em.createQuery(JdqlTranslator.compactOrdinals(applySorts(jpql, method, args)));
             bindParameters(query, method, args, jpql);
             return updateCount(returnType, query.executeUpdate());
         }
@@ -119,7 +112,8 @@ public final class AnnotatedQueryExecutor {
             return executeCursored(em, method, args, jpql, entityClass);
         }
 
-        final jakarta.persistence.Query query = em.createQuery(applySorts(jpql, args));
+        final jakarta.persistence.Query query =
+            em.createQuery(JdqlTranslator.compactOrdinals(applySorts(jpql, method, args)));
         bindParameters(query, method, args, jpql);
         CriteriaQueryBuilder.applyPagination(query, args);
 
@@ -129,7 +123,8 @@ public final class AnnotatedQueryExecutor {
             long total = -1;
             if (pageRequest.requestTotal()) {
                 final String countJpql = JdqlTranslator.countQuery(jpql);
-                final jakarta.persistence.Query countQuery = em.createQuery(countJpql);
+                final jakarta.persistence.Query countQuery =
+                    em.createQuery(JdqlTranslator.compactOrdinals(countJpql));
                 bindParameters(countQuery, method, args, countJpql);
                 total = ((Number) countQuery.getSingleResult()).longValue();
             }
@@ -149,15 +144,16 @@ public final class AnnotatedQueryExecutor {
         final Class<?> resultClass = resultClass(method);
         final String countJpql;
         try {
-            countJpql = JdqlTranslator.countQuery(jpql);
+            countJpql = JdqlTranslator.compactOrdinals(JdqlTranslator.countQuery(jpql));
         } catch (final UnsupportedOperationException e) {
             throw new UnsupportedOperationException("Cursor-based pagination requires the @Query of "
                 + method.getDeclaringClass().getName() + "." + method.getName() + " to select entities", e);
         }
-        final int firstOrdinal = JdqlTranslator.namedParameters(jpql).isEmpty()
-            && JdqlTranslator.maxOrdinalParameter(jpql) > 0 ? JdqlTranslator.maxOrdinalParameter(jpql) + 1 : 0;
+        // the key values of the cursor come after the (compacted) ordinal parameters of the query
+        final int ordinals = JdqlTranslator.ordinalParameters(jpql).size();
+        final int firstOrdinal = JdqlTranslator.namedParameters(jpql).isEmpty() && ordinals > 0 ? ordinals + 1 : 0;
         return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(
-            resultClass != null ? resultClass : entityClass, jpql, entityAlias(jpql),
+            resultClass != null ? resultClass : entityClass, JdqlTranslator.compactOrdinals(jpql), entityAlias(jpql),
             CursoredPageExecutor.combine(CursoredPageExecutor.orderBySorts(method), args), countJpql, firstOrdinal,
             query -> {
                 bindParameters(query, method, args, jpql);
@@ -169,7 +165,13 @@ public final class AnnotatedQueryExecutor {
      * Binds the arguments of the invocation to the parameters of the query. A method parameter binds to the
      * named parameter of its {@link Param} annotation, or, if the query has named parameters, to the named
      * parameter of the same name, which requires compilation with {@code -parameters}. Otherwise it binds
-     * to the ordinal parameter of its position.
+     * to the ordinal parameter of its position in the parameter list of the method: the first parameter of the
+     * method binds to {@code ?1}, as the Query javadoc says, even when a Sort, Order, Limit or PageRequest
+     * parameter comes before it. As JPA providers require the ordinal parameters of a query to be numbered
+     * from {@code 1} without gaps, the query is created from {@link JdqlTranslator#compactOrdinals}, so the
+     * argument for {@code ?n} binds to the rank of {@code n} among the ordinal parameters of the query.
+     *
+     * @param jpql the query as written, before its ordinal parameters are compacted
      */
     private static void bindParameters(final jakarta.persistence.Query query, final Method method,
                                        final Object[] args, final String jpql) {
@@ -177,8 +179,10 @@ public final class AnnotatedQueryExecutor {
             return;
         }
         final Set<String> named = JdqlTranslator.namedParameters(jpql);
+        final List<Integer> ordinals = named.isEmpty()
+            ? JdqlTranslator.ordinalParameters(jpql).stream().sorted().toList()
+            : List.of();
         final Parameter[] parameters = method.getParameters();
-        int ordinal = 1;
         for (int i = 0; i < parameters.length; i++) {
             if (CriteriaQueryBuilder.isSpecialParameter(parameters[i].getType())) {
                 continue;
@@ -197,8 +201,8 @@ public final class AnnotatedQueryExecutor {
                 if (named.contains(parameters[i].getName())) {
                     query.setParameter(parameters[i].getName(), args[i]);
                 }
-            } else {
-                query.setParameter(ordinal++, args[i]);
+            } else if (ordinals.contains(i + 1)) {
+                query.setParameter(ordinals.indexOf(i + 1) + 1, args[i]);
             }
         }
     }
@@ -235,10 +239,19 @@ public final class AnnotatedQueryExecutor {
     }
 
     /**
-     * Appends the Sort, Order and Sort... parameters of the invocation after the ORDER BY of the query.
+     * Appends the sort criteria of the {@code @OrderBy} annotations of the method, followed by the Sort, Order and
+     * Sort... parameters of the invocation, after the ORDER BY of the query.
+     *
+     * @throws UnsupportedOperationException if the method has {@code @OrderBy} annotations and the query has an
+     *                                       ORDER BY clause, which the OrderBy javadoc does not allow
      */
-    static String applySorts(final String jpql, final Object[] args) {
-        final List<Sort<?>> sorts = CriteriaQueryBuilder.dynamicSorts(args);
+    static String applySorts(final String jpql, final Method method, final Object[] args) {
+        final List<Sort<?>> orderBy = CursoredPageExecutor.orderBySorts(method);
+        if (!orderBy.isEmpty() && CriteriaQueryBuilder.hasOrderBy(jpql)) {
+            throw new UnsupportedOperationException("The @Query method " + method.getDeclaringClass().getName() + "."
+                + method.getName() + " must not have @OrderBy annotations because its query has an ORDER BY clause");
+        }
+        final List<Sort<?>> sorts = CursoredPageExecutor.combine(orderBy, args);
         if (sorts.isEmpty()) {
             return jpql;
         }
@@ -255,12 +268,7 @@ public final class AnnotatedQueryExecutor {
      * when the entity has none, in which case sort properties are left unqualified.
      */
     static String entityAlias(final String jpql) {
-        final Matcher matcher = FROM_ENTITY.matcher(jpql);
-        if (!matcher.find() || matcher.group(1) == null) {
-            return null;
-        }
-        final String alias = matcher.group(1);
-        return CLAUSE_KEYWORDS.contains(alias.toUpperCase(Locale.ROOT)) ? null : alias;
+        return JdqlTranslator.entityAlias(jpql);
     }
 
     @SuppressWarnings("unchecked")

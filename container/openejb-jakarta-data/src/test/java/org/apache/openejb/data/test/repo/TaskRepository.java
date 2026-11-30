@@ -31,6 +31,7 @@ import org.apache.openejb.data.test.entity.Task;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 @Repository
 public interface TaskRepository extends CrudRepository<Task, Long> {
@@ -139,4 +140,53 @@ public interface TaskRepository extends CrudRepository<Task, Long> {
 
     @Query("WHERE description = ?1")
     List<Task> describedAs(String description, Order<Task> order);
+
+    // @OrderBy on @Query methods whose query has no ORDER BY clause
+    @Query("WHERE completed = false")
+    @OrderBy(value = "priority", descending = true)
+    @OrderBy("title")
+    List<Task> incomplete(Sort<?>... sorts);
+
+    @Query("SELECT t FROM Task t WHERE t.completed = false")
+    @OrderBy(value = "priority", descending = true)
+    @OrderBy("title")
+    Stream<Task> incompleteStream();
+
+    @Query("WHERE completed = false")
+    @OrderBy(value = "priority", descending = true)
+    @OrderBy("title")
+    Task[] incompleteArray();
+
+    @Query("WHERE completed = false")
+    @OrderBy(value = "priority", descending = true)
+    @OrderBy("title")
+    Optional<Task> mostImportantIncomplete(Limit limit);
+
+    @Query("WHERE completed = false")
+    @OrderBy("priority")
+    @OrderBy(value = "title", descending = true)
+    Task leastImportantIncomplete(Limit limit);
+
+    @Query("SELECT title FROM Task WHERE completed = false")
+    @OrderBy("title")
+    List<String> incompleteTitles();
+
+    @Query("WHERE completed = false ORDER BY title")
+    @OrderBy("priority")
+    List<Task> orderByTwice();
+
+    // ordinal parameters map to the position of the method parameter
+    @Query("WHERE description = ?2")
+    @OrderBy("title")
+    Page<Task> describedAsPage(PageRequest pageRequest, String description);
+
+    @Query("SELECT t FROM Task t WHERE t.priority >= ?2 AND t.priority <= ?4")
+    List<Task> priorityWithin(Sort<Task> sort, int min, Limit limit, int max);
+
+    // numeric results converted to the component type of the array
+    @Query("SELECT COUNT(t) FROM Task t GROUP BY t.priority ORDER BY t.priority")
+    int[] countsByPriority();
+
+    @Query("SELECT t.title FROM Task t ORDER BY t.title")
+    int[] titlesAsNumbers();
 }
