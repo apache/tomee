@@ -127,10 +127,15 @@ public class LightweightWebAppBuilder implements WebAppBuilder {
             appContext.getWebContexts().add(webContext);
             cs.addWebContext(webContext);
 
-            if (!appInfo.webAppAlone && hasCdi(appInfo)) {
+            if (!appInfo.webAppAlone) {
                 final Assembler assembler = SystemInstance.get().getComponent(Assembler.class);
-                new CdiBuilder().build(appInfo, appContext, beanContexts, webContext);
-                assembler.startEjbs(true, beanContexts);
+                final boolean cdi = hasCdi(appInfo);
+                if (cdi) {
+                    new CdiBuilder().build(appInfo, appContext, beanContexts, webContext);
+                    assembler.startEjbs(true, beanContexts);
+                }
+                // the beans are only started with cdi, but the pass counts either way
+                assembler.setAppNamingContextReadOnly(appContext, cdi ? beanContexts : Collections.emptyList());
             }
 
             // listeners

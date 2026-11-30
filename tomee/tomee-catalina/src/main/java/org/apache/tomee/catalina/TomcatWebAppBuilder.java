@@ -1430,6 +1430,7 @@ public class TomcatWebAppBuilder implements WebAppBuilder, ContextListener, Pare
                         OpenEJBLifecycle.CURRENT_APP_INFO.remove();
                     }
                     assembler.startEjbs(true, beanContexts);
+                    assembler.setAppNamingContextReadOnly(appContext, beanContexts);
                     assembler.bindGlobals(appContext.getBindings());
                     eagerInitOfLocalBeanProxies(beanContexts, standardContext.getLoader().getClassLoader());
 

@@ -78,9 +78,10 @@ public class AppContext extends DeploymentContext {
     }
 
     /**
-     * How many modules are still to be deployed after createApplication returns - the web modules of
-     * an ear, which TomcatWebAppBuilder starts one by one. The application scoped naming context stays
-     * writable until the last of them is in, so the container can keep binding into it.
+     * How many deployment passes are still to come after the one createApplication does - one per web
+     * module of an ear, which the web app builder starts one by one. Each pass, with or without beans,
+     * is consumed by Assembler.setAppNamingContextReadOnly, and the root application naming context is
+     * only marked read only on the last one.
      */
     public void setPendingLateModules(final int count) {
         pendingLateModules.set(count);

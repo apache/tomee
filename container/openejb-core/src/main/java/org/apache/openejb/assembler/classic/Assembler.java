@@ -35,7 +35,6 @@ import org.apache.openejb.Extensions;
 import org.apache.openejb.Injection;
 import org.apache.openejb.JndiConstants;
 import org.apache.openejb.MethodContext;
-import org.apache.openejb.ModuleContext;
 import org.apache.openejb.NoSuchApplicationException;
 import org.apache.openejb.OpenEJBException;
 import org.apache.openejb.OpenEJBRuntimeException;
@@ -1015,6 +1014,11 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                 }
 
                 startEjbs(start, allDeployments);
+                if (start) {
+                    // the containers bind comp/EJBContext and friends into the bean encs while
+                    // deploying, so the naming contexts can only be closed once startEjbs is done
+                    setAppNamingContextReadOnly(appContext, allDeployments);
+                }
 
                 // App Client
                 for (final ClientInfo clientInfo : appInfo.clients) {
@@ -1127,37 +1131,35 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
     }
 
     /**
-     * Marks the component naming contexts of the deployments that were just created read only, as
-     * required by EE.5.3.4 and Enterprise Beans 10.4.4.
+     * Marks the component naming contexts of the deployments that were just started read only, as
+     * required by EE.5.3.4 and Enterprise Beans 10.4.4. It has to be called once per deployment pass
+     * of the application, after the beans of that pass are started: by createApplication, then by the
+     * web app builder for each web module of an ear, which {@link #isSkip} defers to it. A pass without
+     * any bean still has to be reported, an empty list is fine.
      *
-     * This runs at the end of {@link #startEjbs} rather than at the end of {@link #createApplication}
-     * on purpose, for two reasons.
+     * It cannot run at the end of createApplication: the containers bind comp/EJBContext,
+     * comp/WebServiceContext and comp/TimerService into each bean enc while deploying, and the beans
+     * of the web modules of an ear are only deployed afterwards.
      *
-     * The web modules of an ear are skipped by {@link #isSkip} and deployed later, from
-     * TomcatWebAppBuilder, so marking in createApplication would both miss their java:comp and make
-     * the container's own bindings - JndiBuilder binds app/&lt;module&gt;/&lt;bean&gt; into the app context -
-     * fail with OperationNotSupportedException on that later pass. And the containers themselves bind
-     * comp/EJBContext, comp/WebServiceContext and comp/TimerService into each bean enc while
-     * deploying, which happens in startEjbs, after initEjbs has returned.
-     *
-     * The bean contexts are closed as soon as their own deployment pass is done. The shared
-     * application context has to wait until no further module can bind into it, which for an ear
-     * means its last web module.
+     * Marking a bean enc already marks the application scoped subtree it federates (java:app). The
+     * container still binds app/&lt;module&gt;/&lt;bean&gt; for later passes, because {@link JndiBuilder}
+     * goes through the root application context, which only refuses writes once it is marked itself.
+     * That root is also the java:app seen outside of a bean, so it is marked on the last pass.
      *
      * @return true if anything was marked read only
      */
-    boolean setAppNamingContextReadOnly(final List<BeanContext> allDeployments) {
-        final AppContext appContext = appContextOf(allDeployments);
+    public boolean setAppNamingContextReadOnly(final AppContext appContext, final List<BeanContext> deployments) {
         if (appContext == null || !appContext.isReadOnlyAppNamingContext()) {
             return false;
         }
 
-        for (final BeanContext beanContext : allDeployments) {
+        for (final BeanContext beanContext : deployments) {
             markReadOnly(beanContext.getJndiContext());
         }
 
         if (appContext.lastModuleDeployed()) {
             markReadOnly(appContext.getAppJndiContext());
+            logger.info("createApplication.naming", appContext.getId());
         }
         return true;
     }
@@ -1171,7 +1173,7 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
      * The application scoped setting wins over the container wide one so a single application can
      * opt in or out without the whole container following it.
      */
-    private static boolean isReadOnlyAppNaming(final AppInfo appInfo) {
+    static boolean isReadOnlyAppNaming(final AppInfo appInfo) {
         final String globalDefault = SystemInstance.get().getProperty(FORCE_READ_ONLY_APP_NAMING, "false");
         final String value = appInfo == null
                 ? globalDefault
@@ -1763,23 +1765,7 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                     throw new OpenEJBException("Error starting '" + deployment.getEjbName() + "'.  Exception: " + t.getClass() + ": " + t.getMessage(), t);
                 }
             }
-
-            // the containers bind comp/EJBContext and friends into the bean encs while deploying, so
-            // the naming contexts can only be closed for writing once all of that is done
-            if (setAppNamingContextReadOnly(allDeployments)) {
-                logger.info("createApplication.naming", appContextOf(allDeployments).getId());
-            }
         }
-    }
-
-    private static AppContext appContextOf(final List<BeanContext> allDeployments) {
-        for (final BeanContext beanContext : allDeployments) {
-            final ModuleContext moduleContext = beanContext.getModuleContext();
-            if (moduleContext != null && moduleContext.getAppContext() != null) {
-                return moduleContext.getAppContext();
-            }
-        }
-        return null;
     }
 
     @SuppressWarnings("unchecked")

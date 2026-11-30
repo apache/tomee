@@ -19,6 +19,7 @@ package org.apache.openejb.assembler.classic;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 
@@ -50,7 +51,7 @@ public class AppNamingReadOnlyTest extends TestCase {
         appContext.setReadOnlyAppNamingContext(true);
 
         final Assembler assembler = new Assembler();
-        assertTrue(assembler.setAppNamingContextReadOnly(beanContexts));
+        assertTrue(assembler.setAppNamingContextReadOnly(appContext, beanContexts));
 
         assertWriteRefused(beanContexts.get(0).getJndiContext());
     }
@@ -63,7 +64,7 @@ public class AppNamingReadOnlyTest extends TestCase {
         appContext.setPendingLateModules(1);
 
         final Assembler assembler = new Assembler();
-        assertTrue(assembler.setAppNamingContextReadOnly(beanContexts));
+        assertTrue(assembler.setAppNamingContextReadOnly(appContext, beanContexts));
 
         // the bean context is closed straight away, it can no longer receive bindings
         assertWriteRefused(beanContexts.get(0).getJndiContext());
@@ -73,7 +74,7 @@ public class AppNamingReadOnlyTest extends TestCase {
         assertNotNull(appContext.getAppJndiContext().createSubcontext("app/late"));
 
         // and once the last module is in, it closes too
-        assertTrue(assembler.setAppNamingContextReadOnly(beanContexts));
+        assertTrue(assembler.setAppNamingContextReadOnly(appContext, beanContexts));
         assertWriteRefused(appContext.getAppJndiContext());
     }
 
@@ -98,17 +99,45 @@ public class AppNamingReadOnlyTest extends TestCase {
         assertTrue(appContext.lastModuleDeployed());
     }
 
-    // opting in gives the read only component naming context the specification requires
-    // (EE.5.3.4, Enterprise Beans 10.4.4)
-    public void testAppNamingContextReadOnlyWhenEnabled() throws SystemException, URISyntaxException {
-        final List<BeanContext> beanContexts = getMockBeanContextsList();
-        // the flag is what createApplication derives from the properties
+    // a pass without any bean - a war without ejbs, or an ear whose ejbs all live in its wars - still
+    // has to count, otherwise the application context never closes
+    public void testPassWithoutBeansStillCounts() throws Exception {
+        getMockBeanContextsList();
         appContext.setReadOnlyAppNamingContext(true);
+        appContext.setPendingLateModules(1);
 
         final Assembler assembler = new Assembler();
-        assertTrue(assembler.setAppNamingContextReadOnly(beanContexts));
+        assertTrue(assembler.setAppNamingContextReadOnly(appContext, Collections.emptyList()));
+        assertNotNull(appContext.getAppJndiContext().createSubcontext("app/late"));
 
-        assertWriteRefused(beanContexts.get(0).getJndiContext());
+        assertTrue(assembler.setAppNamingContextReadOnly(appContext, Collections.emptyList()));
+        assertWriteRefused(appContext.getAppJndiContext());
+    }
+
+    public void testApplicationPropertyWinsOverSystemProperty() {
+        SystemInstance.get().setProperty(Assembler.FORCE_READ_ONLY_APP_NAMING, "true");
+        assertTrue(Assembler.isReadOnlyAppNaming(appInfo(null)));
+        assertFalse(Assembler.isReadOnlyAppNaming(appInfo("false")));
+
+        SystemInstance.get().setProperty(Assembler.FORCE_READ_ONLY_APP_NAMING, "false");
+        assertFalse(Assembler.isReadOnlyAppNaming(appInfo(null)));
+        assertTrue(Assembler.isReadOnlyAppNaming(appInfo("true")));
+    }
+
+    public void testPropertyIsCaseInsensitive() {
+        assertFalse(Assembler.isReadOnlyAppNaming(appInfo(null)));
+        assertTrue(Assembler.isReadOnlyAppNaming(appInfo("TRUE")));
+        SystemInstance.get().setProperty(Assembler.FORCE_READ_ONLY_APP_NAMING, "True");
+        assertTrue(Assembler.isReadOnlyAppNaming(appInfo(null)));
+        assertFalse(Assembler.isReadOnlyAppNaming(appInfo("FALSE")));
+    }
+
+    private static AppInfo appInfo(final String value) {
+        final AppInfo appInfo = new AppInfo();
+        if (value != null) {
+            appInfo.properties.setProperty(Assembler.FORCE_READ_ONLY_APP_NAMING, value);
+        }
+        return appInfo;
     }
 
     // the naming context stays writable unless the application opts in
@@ -117,7 +146,7 @@ public class AppNamingReadOnlyTest extends TestCase {
         appContext.setReadOnlyAppNamingContext(false);
 
         final Assembler assembler = new Assembler();
-        assertFalse(assembler.setAppNamingContextReadOnly(beanContexts));
+        assertFalse(assembler.setAppNamingContextReadOnly(appContext, beanContexts));
 
         assertNotNull(beanContexts.get(0).getJndiContext().createSubcontext("sub"));
     }

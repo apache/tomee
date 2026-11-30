@@ -64,16 +64,16 @@ public class JavaCompReadOnlyTest extends TestCase {
 
             assertWriteRefused(comp, "bind", () -> comp.bind("newName", "newValue"));
             assertWriteRefused(comp, "rebind", () -> comp.rebind("newName", "newValue"));
-            assertWriteRefused(comp, "rename", () -> comp.rename("comp", "renameTo"));
             assertWriteRefused(comp, "unbind", () -> comp.unbind("comp"));
-            assertWriteRefused(comp, "destroySubcontext", () -> comp.destroySubcontext("comp"));
             assertWriteRefused(comp, "createSubcontext", () -> comp.createSubcontext("newName"));
+
+            // rename and destroySubcontext are left out, IvmContext refuses them whether or not it is
+            // read only
 
             // none of the attempted writes may be observable afterwards
             assertNotBound(comp, "newName");
-            assertNotBound(comp, "renameTo");
 
-            // and what was already bound must have survived rename, unbind and destroySubcontext
+            // and what was already bound must have survived unbind
             assertTrue("comp must still be bound", comp.lookup("comp") instanceof Context);
         } finally {
             SystemInstance.reset();
