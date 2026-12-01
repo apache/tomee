@@ -1,0 +1,351 @@
+= Jakarta Data
+:index-group: JPA
+:jbake-date: 2026-12-01
+:jbake-type: page
+:jbake-status: published
+
+TomEE implements https://jakarta.ee/specifications/data/1.0/[Jakarta Data 1.0] on top of JPA. A
+`@Repository` interface is discovered by a CDI extension, implemented at runtime by a proxy and injected
+like any other bean. Every query is translated to JPQL and run with the JPA provider of the distribution
+(OpenJPA in TomEE WebProfile, MicroProfile and Plus, EclipseLink in TomEE Plume).
+
+The implementation passes the Jakarta Data 1.0 TCK with EclipseLink and, apart from one test (see
+<<limitations>>), with OpenJPA.
+
+== A first repository
+
+Entities are plain JPA entities of a persistence unit of the application:
+
+[source,java]
+----
+@Entity
+public class Person {
+    @Id
+    @GeneratedValue
+    private Long id;
+    private String name;
+    private int age;
+    private String email;
+    // getters and setters
+}
+----
+
+[source,java]
+----
+@Repository
+public interface PersonRepository extends CrudRepository<Person, Long> {
+
+    List<Person> findByNameIgnoreCase(String name);
+
+    Optional<Person> findByEmail(String email);
+
+    @Query("WHERE age >= :minAge ORDER BY name")
+    List<Person> adults(int minAge);
+}
+----
+
+[source,java]
+----
+@ApplicationScoped
+public class PersonService {
+
+    @Inject
+    private PersonRepository persons;
+
+    public Person register(final String name, final int age, final String email) {
+        return persons.insert(new Person(name, age, email));
+    }
+}
+----
+
+Repository beans are `@ApplicationScoped`. Nothing has to be configured besides the persistence unit.
+
+== What is supported
+
+=== Repositories
+
+* `@Repository` interfaces extending `DataRepository`, `BasicRepository` or `CrudRepository`.
+* Repositories without a built-in supertype. The primary entity type is then the one JPA entity that all
+  lifecycle methods (`@Insert`, `@Update`, `@Save`, `@Delete`) share. If there is none, each method works
+  on the entity of its entity parameter or of its result type.
+* `default` methods of the repository interface are invoked as written.
+* Bean Validation constraints on the parameters and return values of repository methods are validated;
+  a violation throws `ConstraintViolationException`.
+
+A repository is skipped (left to another provider) when its `@Repository(provider = ...)` is not empty,
+when its declared entity type is not a JPA `@Entity`, or when a Hibernate generated implementation class
+(`MyRepository_`) is on the classpath.
+
+=== Built-in and lifecycle methods
+
+* `BasicRepository`: `save`, `saveAll`, `findById`, `existsById`, `findAll` (also with `PageRequest` and
+  `Order`), `deleteById`, `delete`, `deleteAll`.
+* `CrudRepository`: additionally `insert`, `insertAll`, `update`, `updateAll`.
+* `@Insert`, `@Update`, `@Save` and `@Delete` methods taking an entity, an `Iterable` or an array of
+  entities. `@Delete` methods with `@By` parameters delete by attribute values.
+
+`insert` of an existing entity throws `EntityExistsException`. `update` and `delete` of an entity that no
+longer exists, or whose `@Version` does not match, throw `OptimisticLockingFailureException`.
+
+=== Query by method name
+
+Method names start with `find`, `count`, `exists` or `delete`, followed by an optional `By` clause of
+conditions joined with `And`/`Or`, and, for `find`, an optional `OrderBy` clause:
+
+[source,java]
+----
+List<Task> findByPriorityGreaterThanOrderByTitleAsc(int priority);
+long countByCompletedFalse();
+boolean existsByTitle(String title);
+long deleteByCompletedTrue();
+List<Task> findByPriorityBetween(int min, int max);
+List<Task> findByTitleIgnoreCaseIn(List<String> titles);
+----
+
+[cols="1,3",options="header"]
+|===
+|Keyword |Meaning
+|`Equal` (or none) |`=`
+|`GreaterThan`, `GreaterThanEqual`, `LessThan`, `LessThanEqual` |comparisons
+|`Between` |takes two parameters
+|`In` |takes a collection; an empty collection matches nothing
+|`Like` |the parameter is a `LIKE` pattern
+|`StartsWith`, `EndsWith`, `Contains` |`LIKE` with `%` added after, before or on both sides of the parameter
+|`Null`, `True`, `False` |take no parameter
+|`Not` |negates the operator that follows it: `Not`, `NotEqual`, `NotIn`, `NotLike`, `NotNull`,
+`NotBetween`, `NotContains`, `NotGreaterThan`, ...
+|`IgnoreCase` |compares in lower case, e.g. `findByTitleIgnoreCase`, `findByTitleIgnoreCaseNotStartsWith`
+|`First`, `First<n>` |`findFirstBy...` returns at most one result, `findFirst3By...` at most three
+|===
+
+A keyword at the end of an attribute name is read as part of the name when the entity has such an
+attribute: `findByLoggedIn` compares the `loggedIn` attribute and is not an `In` condition on `logged`.
+
+`First` cannot be combined with a `Limit` or `PageRequest` parameter, and a `NotIn` condition requires a
+non-empty collection; both throw an exception.
+
+=== `@Find`
+
+`@Find` methods select the entities whose attributes equal the parameters. A parameter is matched by
+its `@By` value, otherwise by its name, which requires compiling the repository with `-parameters`.
+
+[source,java]
+----
+@Find
+@OrderBy("name")
+List<Product> byCategory(@By("category") String category, Limit limit);
+----
+
+=== `@Query` and JDQL
+
+`@Query` takes JDQL, including its abbreviated forms without a `SELECT` or `FROM` clause and the `THIS`
+keyword, as well as full JPQL. It is translated into JPQL for the JPA provider:
+
+[source,java]
+----
+@Query("SELECT name WHERE age >= :minAge ORDER BY name ASC")
+List<String> namesOfAdults(int minAge);
+
+@Query("WHERE age > (SELECT AVG(age) FROM Person) ORDER BY name")
+List<Person> olderThanAverage();
+
+@Query("UPDATE Person SET email = ?2 WHERE name = ?1")
+int changeEmail(String name, String email);
+
+@Query("DELETE FROM Person WHERE age > ?1")
+long deleteOlderThan(int age);
+----
+
+* A query without a `FROM` clause selects the entity the method returns, or the primary entity of the
+  repository.
+* Named parameters bind to `@Param`, or to the parameter name if the repository is compiled with
+  `-parameters`. Ordinal parameters bind by position: `?1` is the first parameter of the method, even
+  when a `Sort`, `Limit` or `PageRequest` parameter comes before it.
+* Update and delete queries return `void`, `int`, `long` or `boolean` (whether anything was affected).
+* A subquery without an identification variable (`FROM Person`) gets one of its own. Its attribute
+  references and `THIS` refer to the subquery's entity; attributes only the outer entity has refer to the
+  outer entity. A subquery that declares a variable (`FROM Task t`) is JPQL: its attributes are referenced
+  through `t`, and bare attributes and `THIS` refer to the outer entity, e.g.
+  `WHERE EXISTS (SELECT t FROM Task t WHERE t.owner = THIS)`.
+
+=== Return types
+
+Results can be returned as the entity (or a selected value), `Optional`, `List`, `Stream`, an array,
+`Page` or `CursoredPage`. Arrays have the declared component type, primitive types included; a number
+is converted when it fits, e.g. a `COUNT` into an `int[]`. A `Stream` is backed by the fully read result
+list.
+
+A method returning a single entity or value throws `EmptyResultException` when nothing is found and
+`NonUniqueResultException` when more than one result is found. Return `Optional` if an empty result is
+expected.
+
+=== Sorting
+
+Static sort criteria come from the `OrderBy` clause of the method name, from `@OrderBy` annotations or
+from the `ORDER BY` clause of a `@Query`. Dynamic sort criteria come from `Sort`, `Order` and `Sort...`
+parameters. Dynamic criteria are appended *after* the static ones:
+
+[source,java]
+----
+@Find
+@OrderBy("priority")
+List<Task> all(Sort<Task> sort);
+
+// ORDER BY e.priority ASC, e.title DESC
+tasks.all(Sort.desc("title"));
+----
+
+`Sort.ascIgnoreCase(...)` and `Sort.descIgnoreCase(...)` sort by the lower case value. A sort property
+must be an attribute name or a dotted attribute path, anything else is rejected with an
+`IllegalArgumentException`. A `@Query` with its own `ORDER BY` clause must not have `@OrderBy` annotations.
+
+=== Pagination
+
+`Limit` and `PageRequest` parameters are supported by every kind of query method. A method returning
+`Page` gets the total number of results only when the `PageRequest` asks for it
+(`requestTotal()`, the default); otherwise `totalElements()` is not available.
+
+[source,java]
+----
+Page<Person> findByAgeGreaterThan(int age, PageRequest pageRequest, Order<Person> order);
+
+Page<Person> page = persons.findByAgeGreaterThan(18, PageRequest.ofSize(20), Order.by(Sort.asc("name"), Sort.asc("id")));
+----
+
+=== Cursor-based pagination
+
+A method returning `CursoredPage` reads the page after (or before) the cursor of a previous page, so
+inserts and deletes between two requests neither skip nor repeat results:
+
+[source,java]
+----
+CursoredPage<Product> findByPriceLessThan(double max, Order<Product> order, PageRequest pageRequest);
+
+CursoredPage<Product> page = products.findByPriceLessThan(100.0, Order.by(Sort.asc("name"), Sort.asc("id")),
+    PageRequest.ofSize(25));
+while (page.hasNext()) {
+    page = products.findByPriceLessThan(100.0, Order.by(Sort.asc("name"), Sort.asc("id")), page.nextPageRequest());
+}
+----
+
+* A `PageRequest` parameter is required.
+* The sort criteria (static first, then dynamic) must form a unique key, so end them with the identifier.
+  Without any sort criteria the results are sorted by the identifier.
+* A `@Query` used for cursor-based pagination must select entities and end with its `WHERE` clause; its
+  sort criteria come from `@OrderBy`, `Sort` or `Order`, not from an `ORDER BY` clause.
+* Sort keys may be `null`. Rows with a `null` key are kept: they sort after all other values in an
+  ascending sort and before them in a descending sort, on every database. TomEE generates a
+  `CASE WHEN key IS NULL ...` sort item for this instead of `NULLS FIRST`/`NULLS LAST`, which not every
+  database supports. Attributes that cannot be `null` (identifiers, primitives, non optional attributes)
+  get no such item.
+
+=== Transactions and exceptions
+
+A repository method joins the active JTA transaction. Without one, it runs in a transaction of its own
+that is committed when the method returns and rolled back when it fails. JPA and provider specific
+exceptions are mapped to the `jakarta.data.exceptions` types (`EntityExistsException`,
+`OptimisticLockingFailureException`, `EmptyResultException`, `NonUniqueResultException`,
+`DataException`).
+
+== Choosing the persistence unit
+
+The `EntityManager` of a repository is resolved on each invocation, in this order:
+
+. CDI: if `@Repository(dataStore = "name")` is set and an `EntityManagerFactory` bean is `@Named("name")`,
+  that bean is used. Otherwise, if exactly one `EntityManagerFactory` bean exists, it is used.
+. JNDI: if `dataStore` is set, the persistence unit with that name is used. If it is not set, the only
+  persistence unit of the application is used.
+
+With more than one persistence unit, either set `dataStore` to the unit name or produce the
+`EntityManagerFactory` to use:
+
+[source,java]
+----
+@Repository(dataStore = "person-unit")
+public interface PersonRepository extends CrudRepository<Person, Long> {
+}
+----
+
+[source,java]
+----
+@ApplicationScoped
+public class Factories {
+
+    @PersistenceUnit(unitName = "person-unit")
+    private EntityManagerFactory emf;
+
+    @Produces
+    @Named("people")
+    public EntityManagerFactory people() {
+        return emf;
+    }
+}
+
+@Repository(dataStore = "people")
+public interface PersonRepository extends CrudRepository<Person, Long> {
+}
+----
+
+If no `dataStore` is set and several persistence units exist, the first call of a repository method
+throws `IllegalStateException: Multiple persistence units found`. The resulting `EntityManager` takes part
+in JTA transactions like an injected `@PersistenceContext`.
+
+== Configuration
+
+[options="header",cols="2,1,4"]
+|===
+|Property |Default |Description
+|`tomee.jakarta-data.active` |`true` |Set to `false` to turn off the Jakarta Data CDI extension;
+`@Repository` interfaces are then neither discovered nor implemented, e.g. to use another Jakarta Data provider.
+|===
+
+It is a system property, see link:properties-listing.html[System Properties Listing].
+
+== Upgrading from TomEE 11.0.0-M1 or M2
+
+Earlier milestones behaved differently in a few places that can affect existing code:
+
+* A query method with a single entity or value return type throws `EmptyResultException` when nothing is
+  found and `NonUniqueResultException` for more than one result. It used to return `null` or the first row.
+  Return `Optional` where no result is a normal outcome.
+* Array return types are arrays of the declared component type (`Person[]`, `long[]`), no longer `Object[]`.
+* `Sort`, `Order` and `Sort...` parameters are appended after the static sort (`OrderBy` in the method
+  name, `@OrderBy`, `ORDER BY` of a `@Query`). They used to replace it.
+* A `@Query` with an `ORDER BY` clause and `@OrderBy` annotations is rejected.
+* `Page.totalElements()` is only computed when `PageRequest.requestTotal()` is `true`.
+* Ordinal parameters of a `@Query` bind by method parameter position: `?1` is always the first method
+  parameter, even when a `Sort`, `Limit` or `PageRequest` parameter comes before it.
+
+[[limitations]]
+== Known limitations
+
+* *OpenJPA and enum literals in JDQL.* OpenJPA cannot parse a fully qualified enum literal in a query,
+  e.g. `WHERE status = com.example.Status.ACTIVE`
+  (https://issues.apache.org/jira/browse/OPENJPA-3103[OPENJPA-3103]); this is the one TCK test that fails
+  with OpenJPA. Bind the enum value as a parameter instead. EclipseLink (TomEE Plume) is not affected.
+* *`Contains`, `StartsWith` and `EndsWith` take patterns.* As clarified for Jakarta Data 1.0, `%` and `_`
+  in the parameter keep their `LIKE` meaning: `findByTitleContains("50%")` also matches `500 off`. Values
+  are not escaped, and no `ESCAPE` character is defined. To match a value literally, use a `@Query` with
+  an escape character and escape the value yourself, e.g.
+  `@Query("WHERE title LIKE :pattern ESCAPE '!'")` with `!%`, `!_` and `!!` in the pattern.
+* *`IgnoreCase` with `In` and an array.* `findByNameIgnoreCaseIn` lowers the case of the values only
+  when they are passed as a `Collection`, e.g. a `List` or `Set`. An array parameter is compared as it is.
+* *`null` in an `In` collection* never matches, as in SQL: `In` ignores `null` elements, and a `NotIn`
+  collection that contains `null` matches nothing.
+* *Subqueries in JDQL.* A subquery without an identification variable (`FROM Task`) resolves its bare
+  attributes and `THIS` against its own entity, so it cannot refer to the outer entity through `THIS`:
+  `EXISTS (SELECT 1 FROM Task WHERE owner = THIS)` compares the task with itself. Declare a variable to
+  correlate: `EXISTS (SELECT t FROM Task t WHERE t.owner = THIS)`. In a subquery with a variable, the
+  attributes of its own entity must be referenced through that variable (`t.title`, not `title`), and a
+  collection member declaration (`FROM Task t, IN(t.tags) g`) is passed through without resolving `g`.
+* *Cursor-based pagination over nullable sort keys* sorts on an additional `CASE WHEN key IS NULL ...`
+  expression, so the database cannot use an index on that key to satisfy the `ORDER BY`. Prefer
+  non-nullable sort keys (or the identifier) for large tables.
+* *Custom entity names.* Generated queries (built-in methods, query by method name, `@Find`, `@Delete`
+  with `@By`) refer to the entity by its simple class name. An entity with a different
+  `@Entity(name = ...)` can only be queried with `@Query`.
+* *`@Find` and `@Delete` with `@By`* only test for equality.
+* *`Stream` results* are not lazy: the whole result list is read before the stream is returned.
+* *Cursor-based pagination* needs sort criteria that form a unique key, and a `@Query` without
+  `ORDER BY`, `GROUP BY` or `HAVING` clause.
+* Only JPA entities are supported; repositories for other entity types are left to other providers.
