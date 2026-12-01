@@ -373,7 +373,7 @@ public class RepositoryInvocationHandler implements InvocationHandler {
             final Class<?> entityClass = metadata.getEntityClass(method);
             return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(entityClass,
                 findAllJpql(entityClass), "e", CriteriaQueryBuilder.dynamicSorts(args), countAllJpql(entityClass), 0,
-                query -> true), args);
+                query -> { }), args);
         }
 
         final String jpql = CriteriaQueryBuilder.appendSorts(findAllJpql(metadata.getEntityClass(method)), "e",

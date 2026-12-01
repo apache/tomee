@@ -155,10 +155,7 @@ public final class AnnotatedQueryExecutor {
         return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(
             resultClass != null ? resultClass : entityClass, JdqlTranslator.compactOrdinals(jpql), entityAlias(jpql),
             CursoredPageExecutor.combine(CursoredPageExecutor.orderBySorts(method), args), countJpql, firstOrdinal,
-            query -> {
-                bindParameters(query, method, args, jpql);
-                return true;
-            }), args);
+            query -> bindParameters(query, method, args, jpql)), args);
     }
 
     /**

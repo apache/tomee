@@ -19,6 +19,7 @@ package org.apache.openejb.data.test.repo;
 import jakarta.data.Limit;
 import jakarta.data.Order;
 import jakarta.data.Sort;
+import jakarta.data.page.CursoredPage;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
 import jakarta.data.repository.By;
@@ -119,6 +120,43 @@ public interface TaskRepository extends CrudRepository<Task, Long> {
     List<Task> findByTitleIgnoreCaseNotStartsWith(String prefix);
 
     List<Task> findByTitleIgnoreCaseNotIn(List<String> titles);
+
+    // IgnoreCase In is expanded per invocation to one comparison per element
+    List<Task> findByTitleIgnoreCaseIn(List<String> titles);
+
+    List<Task> findByTitleIgnoreCaseInAndPriorityGreaterThan(List<String> titles, int priority);
+
+    long countByTitleIgnoreCaseIn(List<String> titles);
+
+    boolean existsByTitleIgnoreCaseIn(List<String> titles);
+
+    long deleteByTitleIgnoreCaseIn(List<String> titles);
+
+    Page<Task> findByTitleIgnoreCaseInOrderByPriorityAsc(List<String> titles, PageRequest pageRequest);
+
+    CursoredPage<Task> findByTitleIgnoreCaseInOrderByPriorityDesc(List<String> titles, PageRequest pageRequest);
+
+    List<Task> findByTitleIn(List<String> titles);
+
+    // an empty In collection matches nothing, the other conditions still apply
+    long countByPriorityIn(List<Integer> priorities);
+
+    List<Task> findByPriorityInOrTitle(List<Integer> priorities, String title);
+
+    List<Task> findByTitleIgnoreCaseInOrPriority(List<String> titles, int priority);
+
+    List<Task> findByTitleIgnoreCaseNotInOrPriority(List<String> titles, int priority);
+
+    // the value of Contains, StartsWith and EndsWith can be a pattern
+    List<Task> findByTitleContains(String part);
+
+    List<Task> findByTitleNotContains(String part);
+
+    List<Task> findByTitleIgnoreCaseContains(String part);
+
+    List<Task> findByTitleIgnoreCaseNotEndsWith(String suffix);
+
+    List<Task> findByTitleLike(String pattern);
 
     // Static sort first, then dynamic sorts
     List<Task> findByCompletedFalseOrderByPriorityAsc(Order<Task> order);

@@ -84,10 +84,8 @@ public final class CursoredPageExecutor {
 
         /**
          * @param query the query to bind the parameters of
-         * @return {@code false} if the query cannot match anything (an empty {@code In} collection),
-         *         in which case it is not executed
          */
-        boolean bind(jakarta.persistence.Query query);
+        void bind(jakarta.persistence.Query query);
     }
 
     /**
@@ -153,7 +151,8 @@ public final class CursoredPageExecutor {
 
         final List<Object> results;
         final jakarta.persistence.Query query = matches ? em.createQuery(jpql) : null;
-        if (matches && cursorQuery.binder().bind(query)) {
+        if (matches) {
+            cursorQuery.binder().bind(query);
             for (int i = 0; i < keyValues.size(); i++) {
                 if (cursorQuery.firstOrdinal() > 0) {
                     query.setParameter(cursorQuery.firstOrdinal() + i, keyValues.get(i));
@@ -346,9 +345,7 @@ public final class CursoredPageExecutor {
             return -1;
         }
         final jakarta.persistence.Query count = em.createQuery(cursorQuery.countJpql());
-        if (!cursorQuery.binder().bind(count)) {
-            return 0;
-        }
+        cursorQuery.binder().bind(count);
         return ((Number) count.getSingleResult()).longValue();
     }
 

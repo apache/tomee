@@ -87,10 +87,7 @@ public final class FindAnnotationExecutor {
             return CursoredPageExecutor.execute(em, new CursoredPageExecutor.CursorQuery(entityClass,
                 orderBy < 0 ? jpql : jpql.substring(0, orderBy), "e",
                 CursoredPageExecutor.combine(CursoredPageExecutor.orderBySorts(method), args), buildCountJpql(jpql), 0,
-                query -> {
-                    bindParameters(query, method, args);
-                    return true;
-                }), args);
+                query -> bindParameters(query, method, args)), args);
         }
 
         // Sort, Order and Sort... parameters come after the @OrderBy sort criteria
