@@ -25,6 +25,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.UserTransaction;
 import org.apache.openejb.data.test.entity.Person;
+import org.apache.openejb.data.test.entity.Task;
 import org.apache.openejb.data.test.repo.PersonJdqlRepository;
 import org.apache.openejb.jee.EjbJar;
 import org.apache.openejb.jee.jpa.unit.PersistenceUnit;
@@ -47,8 +48,8 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * {@code @Query} methods in the abbreviated JDQL syntax: no from clause, no select clause, {@code THIS},
- * a blank query, named parameters bound by parameter name, {@code Page} results and update and delete
- * statements.
+ * a blank query, named parameters bound by parameter name, {@code Page} results, subqueries and update and
+ * delete statements.
  */
 @RunWith(ApplicationComposer.class)
 public class JdqlQueryTest {
@@ -74,6 +75,7 @@ public class JdqlQueryTest {
         unit.setJtaDataSource("personDatabase");
         unit.setNonJtaDataSource("personDatabaseUnmanaged");
         unit.getClazz().add(Person.class.getName());
+        unit.getClazz().add(Task.class.getName());
         unit.setProperty("openjpa.jdbc.SynchronizeMappings", "buildSchema(ForeignKeys=true)");
         return unit;
     }
@@ -129,6 +131,53 @@ public class JdqlQueryTest {
             assertEquals(1L, repo.countWithNameInEmail());
             assertEquals(Optional.of("bob@test.com"), repo.emailOf("Bob"));
             assertEquals(Optional.empty(), repo.emailOf("Eve"));
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void uncorrelatedSubqueries() throws Exception {
+        utx.begin();
+        try {
+            persistPeople();
+            em.persist(new Task("Alice", "open", 35, false));
+            em.persist(new Task("Zoe", "done", 45, true));
+            em.flush();
+            // AVG(age) over all persons (35), not the age of the person itself
+            assertEquals(List.of("Bob", "Dave"), repo.namesOlderThanAverage());
+            // priority is an attribute of Task only, the completed task does not count
+            assertEquals(List.of("Bob", "Dave"), repo.namesOlderThanOpenPriorities());
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void correlatedSubqueries() throws Exception {
+        utx.begin();
+        try {
+            persistPeople();
+            em.persist(new Task("Alice", "low", 1, false));
+            em.persist(new Task("Bob", "high", 5, false));
+            em.persist(new Task("Zoe", "high", 9, false));
+            em.flush();
+            assertEquals(List.of("Alice", "Bob"), repo.namesOfTaskTitles(0));
+            assertEquals(List.of("Bob"), repo.namesOfTaskTitles(3));
+            assertEquals(List.of("Charlie", "Dave"), repo.namesWithoutTask());
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void selfCorrelatedSubquery() throws Exception {
+        utx.begin();
+        try {
+            persistPeople();
+            em.persist(new Person("Erin", 40, "erin@test.com"));
+            em.flush();
+            assertEquals(List.of("Bob", "Erin"), repo.namesSharingTheirAge());
         } finally {
             utx.rollback();
         }

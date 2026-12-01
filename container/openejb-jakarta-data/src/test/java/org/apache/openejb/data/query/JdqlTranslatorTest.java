@@ -144,6 +144,138 @@ class JdqlTranslatorTest {
     }
 
     @Test
+    void subqueryAttributesResolveToTheSubqueryEntity() {
+        // the same entity: the average of all entities, not of the outer one
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.numericValue > (SELECT AVG(e1.numericValue)"
+                + " FROM AsciiCharacter e1 WHERE e1.isOdd = true)",
+            translate("WHERE numericValue > (SELECT AVG(numericValue) FROM AsciiCharacter WHERE isOdd = true)"));
+        // another entity
+        assertEquals("SELECT e.id FROM AsciiCharacter e WHERE e.id IN (SELECT e1.length FROM Box e1"
+                + " WHERE e1.width > :width) ORDER BY e.id",
+            translate("SELECT id WHERE id IN (SELECT length FROM Box WHERE width > :width) ORDER BY id"));
+        // nested subqueries and sibling subqueries get distinct variables
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT e1.x FROM Coordinate e1"
+                + " WHERE e1.y > (SELECT MAX(e2.height) FROM Box e2)) OR e.id = (SELECT MIN(e3.id) FROM Coordinate e3)",
+            translate("WHERE id IN (SELECT x FROM Coordinate WHERE y > (SELECT MAX(height) FROM Box))"
+                + " OR id = (SELECT MIN(id) FROM Coordinate)"));
+    }
+
+    @Test
+    void attributesOfTheOuterEntityCorrelateTheSubquery() {
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE EXISTS (SELECT e1.id FROM Coordinate e1"
+                + " WHERE e1.x = e.numericValue AND e1.y <> LENGTH(e.hexadecimal))",
+            translate("WHERE EXISTS (SELECT id FROM Coordinate WHERE x = numericValue AND y <> LENGTH(hexadecimal))"));
+        // THIS is the innermost entity without an identification variable
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE EXISTS (SELECT e1 FROM Box e1 WHERE e1.length = e.id)",
+            translate("WHERE EXISTS (SELECT THIS FROM Box WHERE length = id)"));
+        // in a subquery with a variable of its own THIS refers to the outer entity
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE EXISTS (SELECT c FROM Coordinate c"
+                + " WHERE c.x = e.numericValue AND c.id <> e.id)",
+            translate("WHERE EXISTS (SELECT c FROM Coordinate c WHERE c.x = numericValue AND c.id <> THIS.id)"));
+    }
+
+    @Test
+    void subqueryWithItsOwnVariable() {
+        // the declared variables stay as they are, bare attributes keep referring to the outer entity
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT b.height FROM Box AS b"
+                + " WHERE b.width = 1 AND b.length > e.numericValue)",
+            translate("WHERE id IN (SELECT b.height FROM Box AS b WHERE b.width = 1 AND b.length > numericValue)"));
+        // an identification variable named like an attribute of the outer entity
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT id.x FROM Coordinate id WHERE id.y = 2)",
+            translate("WHERE id IN (SELECT id.x FROM Coordinate id WHERE id.y = 2)"));
+        // an attribute both entities have correlates the subquery, also over the same entity
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.hexadecimal IN (SELECT a.hexadecimal"
+                + " FROM AsciiCharacter a WHERE a.id <> e.id)",
+            translate("WHERE hexadecimal IN (SELECT a.hexadecimal FROM AsciiCharacter a WHERE a.id <> id)"));
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT c.x FROM Coordinate c WHERE c.y = e.id)",
+            translate("WHERE id IN (SELECT c.x FROM Coordinate c WHERE c.y = id)"));
+    }
+
+    @Test
+    void subqueryFromClauseWithJoinsAndSeveralRanges() {
+        // join and range variables are declared, the join condition stays as it is
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT c.x FROM Coordinate c JOIN c.box s"
+                + " ON s.width = 1 WHERE s.height = e.numericValue)",
+            translate("WHERE id IN (SELECT c.x FROM Coordinate c JOIN c.box s ON s.width = 1"
+                + " WHERE s.height = numericValue)"));
+        // the first range without a variable gets one, the second range keeps its own
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id = (SELECT MAX(e1.height) FROM Box e1, Coordinate c"
+                + " WHERE c.x = e1.width AND c.y = e.numericValue)",
+            translate("WHERE id = (SELECT MAX(height) FROM Box, Coordinate c WHERE c.x = width"
+                + " AND c.y = numericValue)"));
+    }
+
+    @Test
+    void subqueryJoinPathsAndConditions() {
+        final Function<String, Set<String>> attributes = name -> Map.of(
+            "Owner", Set.of("id", "name", "age"),
+            "Task", Set.of("id", "title", "priority", "owner")).getOrDefault(name, Set.of());
+        // a join condition of a subquery with its own variable correlates through the outer entity
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT t FROM Task t JOIN t.owner o ON o.age = e.age"
+                + " WHERE t.priority > 1)",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT t FROM Task t JOIN t.owner o ON o.age = age"
+                + " WHERE t.priority > 1)", "Owner", attributes));
+        // the join path and condition of a subquery without a variable resolve to its generated one
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT 1 FROM Task e1 LEFT JOIN e1.owner o"
+                + " ON o.age = COALESCE(e1.priority, e.age) WHERE e1.title = o.name)",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT 1 FROM Task LEFT JOIN owner o"
+                + " ON o.age = COALESCE(priority, age) WHERE title = o.name)", "Owner", attributes));
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT 1 FROM Task e1 JOIN e1.owner o WHERE o.name = e.name)",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT 1 FROM Task JOIN THIS.owner o WHERE o.name = name)", "Owner",
+                attributes));
+    }
+
+    @Test
+    void subqueryOverAPathOfAnEnclosingEntity() {
+        final Function<String, Set<String>> attributes = name -> Map.of(
+            "Owner", Set.of("id", "name", "tasks"),
+            "Task", Set.of("id", "title", "priority", "owner")).getOrDefault(name, Set.of());
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT t FROM e.tasks t WHERE t.priority > 3)",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT t FROM THIS.tasks t WHERE t.priority > 3)", "Owner",
+                attributes));
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT t FROM e.tasks AS t WHERE t.title = e.name)",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT t FROM tasks AS t WHERE t.title = name)", "Owner",
+                attributes));
+        // a path of the variable of an enclosing subquery
+        assertEquals("SELECT e FROM Owner e WHERE EXISTS (SELECT t FROM Task t WHERE t.owner = e"
+                + " AND EXISTS (SELECT x FROM t.owner.tasks x WHERE x.title = e.name))",
+            JdqlTranslator.toJpql("WHERE EXISTS (SELECT t FROM Task t WHERE t.owner = THIS"
+                + " AND EXISTS (SELECT x FROM t.owner.tasks x WHERE x.title = name))", "Owner", attributes));
+    }
+
+    @Test
+    void parenthesesThatAreNoSubqueries() {
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE (e.numericValue + 1) * 2 > (SELECT MAX(e1.height)"
+                + " FROM Box e1 WHERE (e1.width - 1) > ABS(e1.length)) AND LENGTH(e.hexadecimal) = (2)",
+            translate("WHERE (numericValue + 1) * 2 > (SELECT MAX(height) FROM Box WHERE (width - 1) > ABS(length))"
+                + " AND LENGTH(hexadecimal) = (2)"));
+    }
+
+    @Test
+    void subqueryLeavesLiteralsAndParametersAlone() {
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT e1.height FROM Box e1"
+                + " WHERE e1.boxIdentifier = 'FROM width' AND e1.width = ?1 OR e1.length = :length)",
+            translate("WHERE id IN (SELECT height FROM Box WHERE boxIdentifier = 'FROM width' AND width = ?1"
+                + " OR length = :length)"));
+    }
+
+    @Test
+    void generatedVariablesAvoidIdentifiersOfTheQuery() {
+        assertEquals("SELECT e FROM AsciiCharacter e WHERE e.id IN (SELECT e2.height FROM Box e2"
+                + " WHERE e2.width = 1) OR e.id IN (SELECT e1.x FROM Coordinate e1)",
+            translate("WHERE id IN (SELECT height FROM Box WHERE width = 1)"
+                + " OR id IN (SELECT e1.x FROM Coordinate e1)"));
+    }
+
+    @Test
+    void subqueriesOfUpdateAndDelete() {
+        assertEquals("UPDATE Box e SET e.width = (SELECT MAX(e1.x) FROM Coordinate e1 WHERE e1.y = e.height)",
+            translate("UPDATE Box SET width = (SELECT MAX(x) FROM Coordinate WHERE y = height)"));
+        assertEquals("DELETE FROM Box e WHERE e.length IN (SELECT e1.id FROM Coordinate e1)",
+            translate("DELETE FROM Box WHERE length IN (SELECT id FROM Coordinate)"));
+    }
+
+    @Test
     void namedParameters() {
         assertEquals(List.of("newX", "yDivisor", "id"), List.copyOf(JdqlTranslator.namedParameters(
             "UPDATE Coordinate e SET e.x = :newX, e.y = e.y / :yDivisor WHERE e.id = :id OR e.x = :newX")));

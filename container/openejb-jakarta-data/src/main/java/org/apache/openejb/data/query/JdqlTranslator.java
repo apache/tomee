@@ -16,7 +16,10 @@
  */
 package org.apache.openejb.data.query;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +36,14 @@ import java.util.function.Function;
  * {@code SELECT name WHERE age > ?1} becomes {@code SELECT e.name FROM Person e WHERE e.age > ?1}.
  * An empty or blank query selects all entities.</p>
  *
+ * <p>A subquery whose entity has no identification variable opens a scope of its own: it gets a generated
+ * variable, an attribute reference resolves to the innermost such enclosing query whose entity has the attribute,
+ * so that {@code WHERE age > (SELECT AVG(age) FROM Person)} compares with the average of all persons, and
+ * attributes only the outer entity has correlate the subquery. {@code THIS} refers to the innermost such entity.
+ * A subquery that declares its own variable is JPQL: its attributes are referenced through that variable, so
+ * bare attribute references and {@code THIS} keep referring to the enclosing entity. A subquery may range over
+ * a path of an enclosing entity, for example {@code FROM THIS.tasks t} or {@code FROM tasks t}.</p>
+ *
  * <p>A query that already declares an identification variable for its entity is JPQL and returned as it is.</p>
  */
 public final class JdqlTranslator {
@@ -43,6 +54,10 @@ public final class JdqlTranslator {
     public static final String ALIAS = "e";
 
     private static final Set<String> CLAUSE_KEYWORDS = Set.of("SELECT", "FROM", "WHERE", "GROUP", "HAVING", "ORDER");
+
+    private static final Set<String> FROM_TERMINATORS = Set.of("WHERE", "GROUP", "HAVING", "ORDER");
+
+    private static final Set<String> JOIN_KEYWORDS = Set.of("JOIN", "LEFT", "INNER", "OUTER", "FETCH");
 
     private static final Set<String> ALIAS_TERMINATORS = Set.of("WHERE", "ORDER", "GROUP", "HAVING", "JOIN",
         "LEFT", "INNER", "OUTER", "FETCH", "UNION");
@@ -65,34 +80,33 @@ public final class JdqlTranslator {
             return "SELECT " + ALIAS + " FROM " + entityName + " " + ALIAS;
         }
 
+        final Qualifier qualifier = new Qualifier(tokens, attributes);
         final String first = tokens.get(0).upper();
         if ("UPDATE".equals(first)) {
-            return translateUpdate(query, tokens, attributes);
+            return translateUpdate(query, tokens, qualifier);
         }
         if ("DELETE".equals(first)) {
-            return translateDelete(query, tokens, attributes);
+            return translateDelete(query, tokens, qualifier);
         }
-        return translateSelect(query, tokens, entityName, attributes);
+        return translateSelect(query, tokens, entityName, qualifier);
     }
 
     /**
      * {@code UPDATE Entity SET ... [WHERE ...]} gets an identification variable, JPQL is returned as it is.
      */
-    private static String translateUpdate(final String query, final List<Token> tokens,
-                                          final Function<String, Set<String>> attributes) {
+    private static String translateUpdate(final String query, final List<Token> tokens, final Qualifier qualifier) {
         if (tokens.size() < 3 || tokens.get(1).kind() != Kind.IDENTIFIER || !"SET".equals(tokens.get(2).upper())) {
             return query;
         }
         final String entity = tokens.get(1).text();
         return "UPDATE " + entity + " " + ALIAS + " "
-            + qualify(query.substring(tokens.get(2).start()).strip(), attributes.apply(entity));
+            + qualifier.qualify(query.substring(tokens.get(2).start()).strip(), entity);
     }
 
     /**
      * {@code DELETE FROM Entity [WHERE ...]} gets an identification variable, JPQL is returned as it is.
      */
-    private static String translateDelete(final String query, final List<Token> tokens,
-                                          final Function<String, Set<String>> attributes) {
+    private static String translateDelete(final String query, final List<Token> tokens, final Qualifier qualifier) {
         if (tokens.size() < 3 || !"FROM".equals(tokens.get(1).upper()) || tokens.get(2).kind() != Kind.IDENTIFIER) {
             return query;
         }
@@ -104,14 +118,14 @@ public final class JdqlTranslator {
             return query;
         }
         return "DELETE FROM " + entity + " " + ALIAS + " "
-            + qualify(query.substring(tokens.get(3).start()).strip(), attributes.apply(entity));
+            + qualifier.qualify(query.substring(tokens.get(3).start()).strip(), entity);
     }
 
     /**
      * {@code [SELECT ...] [FROM Entity] [WHERE ...] [ORDER BY ...]} becomes a complete select statement.
      */
     private static String translateSelect(final String query, final List<Token> tokens, final String entityName,
-                                          final Function<String, Set<String>> attributes) {
+                                          final Qualifier qualifier) {
         // the top level clauses, by the index of the token that starts them
         int select = -1;
         int from = -1;
@@ -153,52 +167,22 @@ public final class JdqlTranslator {
             }
         }
 
-        final Set<String> entityAttributes = attributes.apply(entity);
         final StringBuilder jpql = new StringBuilder("SELECT ");
         if (select >= 0) {
             final int end = from >= 0 ? from : rest >= 0 ? rest : tokens.size();
             if (end == select + 1) {
                 return query;
             }
-            jpql.append(qualify(query.substring(tokens.get(select + 1).start(), tokens.get(end - 1).end()),
-                entityAttributes));
+            jpql.append(qualifier.qualify(query.substring(tokens.get(select + 1).start(), tokens.get(end - 1).end()),
+                entity));
         } else {
             jpql.append(ALIAS);
         }
         jpql.append(" FROM ").append(entity).append(' ').append(ALIAS);
         if (rest >= 0) {
-            jpql.append(' ').append(qualify(query.substring(tokens.get(rest).start()).strip(), entityAttributes));
+            jpql.append(' ').append(qualifier.qualify(query.substring(tokens.get(rest).start()).strip(), entity));
         }
         return jpql.toString();
-    }
-
-    /**
-     * Qualifies the attribute references of a JDQL fragment with the identification variable and replaces
-     * {@code THIS} by it. String literals, parameters, function names and path continuations
-     * ({@code address.city}) are left as they are.
-     */
-    static String qualify(final String fragment, final Set<String> attributes) {
-        final List<Token> tokens = tokenize(fragment);
-        final StringBuilder result = new StringBuilder(fragment.length() + 16);
-        int copied = 0;
-        for (int i = 0; i < tokens.size(); i++) {
-            final Token token = tokens.get(i);
-            if (token.kind() != Kind.IDENTIFIER || i > 0 && tokens.get(i - 1).isDot()) {
-                continue;
-            }
-            final String replacement;
-            if ("THIS".equals(token.upper())) {
-                replacement = ALIAS;
-            } else if (attributes.contains(token.text())
-                && !(i + 1 < tokens.size() && "(".equals(tokens.get(i + 1).text()))) {
-                replacement = ALIAS + "." + token.text();
-            } else {
-                continue;
-            }
-            result.append(fragment, copied, token.start()).append(replacement);
-            copied = token.end();
-        }
-        return result.append(fragment, copied, fragment.length()).toString();
     }
 
     /**
@@ -401,6 +385,278 @@ public final class JdqlTranslator {
         }
         final int end = orderBy < 0 ? jpql.length() : tokens.get(orderBy).start();
         return "SELECT " + count + " " + jpql.substring(tokens.get(from).start(), end).strip();
+    }
+
+    /**
+     * Qualifies the attribute references of the JDQL fragments of one query with the identification variable of
+     * the query they belong to and replaces {@code THIS} by it. String literals, parameters, function names,
+     * path continuations ({@code address.city}) and identification variables are left as they are.
+     *
+     * <p>The fragments of one query share the generated identification variables of their subqueries, which
+     * must neither repeat nor clash with an identifier of the query.</p>
+     */
+    private static final class Qualifier {
+
+        private final Function<String, Set<String>> attributes;
+
+        // the identifiers of the query in upper case, which generated identification variables avoid
+        private final Set<String> identifiers = new HashSet<>();
+
+        private int generated;
+
+        private Qualifier(final List<Token> query, final Function<String, Set<String>> attributes) {
+            this.attributes = attributes;
+            for (final Token token : query) {
+                if (token.kind() == Kind.IDENTIFIER) {
+                    identifiers.add(token.upper());
+                }
+            }
+        }
+
+        /**
+         * Qualifies a fragment of the statement over the given entity.
+         */
+        private String qualify(final String fragment, final String entity) {
+            final List<Token> tokens = tokenize(fragment);
+            final Scope statement = new Scope(ALIAS, attributes.apply(entity), true, false, Set.of(), tokens.size(),
+                -1, -1, -1, -1);
+            final List<Scope> subqueries = subqueries(tokens, statement);
+            // the enclosing scopes of the current token, innermost first
+            final Deque<Scope> open = new ArrayDeque<>();
+            open.push(statement);
+
+            final StringBuilder result = new StringBuilder(fragment.length() + 16);
+            int copied = 0;
+            int next = 0;
+            for (int i = 0; i < tokens.size(); i++) {
+                while (open.size() > 1 && i >= open.peek().end()) {
+                    open.pop();
+                }
+                while (next < subqueries.size() && subqueries.get(next).start() == i) {
+                    open.push(subqueries.get(next++));
+                }
+                final Token token = tokens.get(i);
+                final Scope scope = open.peek();
+                final String replacement;
+                if (i == scope.entity() && scope.implicit()) {
+                    replacement = token.text() + " " + scope.alias();
+                } else if (i == scope.entity() && scope.path()) {
+                    replacement = pathRoot(open, token);
+                    if (replacement == null) {
+                        continue;
+                    }
+                } else if (i >= scope.from() && i < scope.fromEnd() && !joinExpression(tokens, scope, i)
+                    || token.kind() != Kind.IDENTIFIER || i > 0 && tokens.get(i - 1).isDot()) {
+                    continue;
+                } else if ("THIS".equals(token.upper())) {
+                    replacement = thisAlias(open);
+                } else if (i + 1 < tokens.size() && "(".equals(tokens.get(i + 1).text())) {
+                    // a function name
+                    continue;
+                } else {
+                    final String alias = attributeAlias(open, token.text());
+                    if (alias == null) {
+                        continue;
+                    }
+                    replacement = alias + "." + token.text();
+                }
+                result.append(fragment, copied, token.start()).append(replacement);
+                copied = token.end();
+            }
+            return result.append(fragment, copied, fragment.length()).toString();
+        }
+
+        /**
+         * Whether a token of the from clause of a subquery belongs to an expression of a join, which is qualified
+         * like the rest of the subquery: the root of a join path ({@code JOIN box b}, {@code JOIN THIS.box b})
+         * or a join condition ({@code ON b.width = width}). Entity names and declared variables are not.
+         */
+        private boolean joinExpression(final List<Token> tokens, final Scope scope, final int index) {
+            final int depth = tokens.get(scope.start()).depth();
+            if (tokens.get(index).depth() == depth && JOIN_KEYWORDS.contains(tokens.get(index - 1).upper())) {
+                return true;
+            }
+            for (int i = index; i > scope.from(); i--) {
+                final Token token = tokens.get(i);
+                if (token.depth() != depth || tokens.get(i - 1).isDot()) {
+                    continue;
+                }
+                if ("ON".equals(token.upper())) {
+                    return true;
+                }
+                if (JOIN_KEYWORDS.contains(token.upper()) || ",".equals(token.text()) && token.kind() == Kind.OTHER) {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * The first segment of a path a subquery ranges over, resolved against the enclosing scopes, {@code null}
+         * when it stays as it is (an enclosing identification variable).
+         */
+        private String pathRoot(final Deque<Scope> open, final Token root) {
+            final Deque<Scope> enclosing = new ArrayDeque<>(open);
+            enclosing.pop();
+            if ("THIS".equals(root.upper())) {
+                return thisAlias(enclosing);
+            }
+            final String alias = attributeAlias(enclosing, root.text());
+            return alias == null ? null : alias + "." + root.text();
+        }
+
+        private String thisAlias(final Deque<Scope> open) {
+            for (final Scope scope : open) {
+                if (scope.implicit()) {
+                    return scope.alias();
+                }
+            }
+            return ALIAS;
+        }
+
+        /**
+         * The identification variable of the innermost scope without a declared variable whose entity has the
+         * attribute, {@code null} for an identifier that is no attribute or an identification variable. A scope
+         * with a declared variable is skipped, its attributes are referenced through the variable.
+         */
+        private String attributeAlias(final Deque<Scope> open, final String name) {
+            final String upper = name.toUpperCase(Locale.ROOT);
+            for (final Scope scope : open) {
+                if (scope.variables().contains(upper)) {
+                    return null;
+                }
+            }
+            for (final Scope scope : open) {
+                if (scope.implicit() && scope.attributes().contains(name)) {
+                    return scope.alias();
+                }
+            }
+            return null;
+        }
+
+        /**
+         * The scopes of the subqueries with a from clause, in the order they start.
+         */
+        private List<Scope> subqueries(final List<Token> tokens, final Scope statement) {
+            final List<Scope> scopes = new ArrayList<>();
+            // the enclosing scopes, which tell a path of an enclosing entity from an entity name
+            final Deque<Scope> open = new ArrayDeque<>();
+            open.push(statement);
+            for (int i = 0; i + 1 < tokens.size(); i++) {
+                if ("(".equals(tokens.get(i).text()) && tokens.get(i).kind() == Kind.OTHER
+                    && "SELECT".equals(tokens.get(i + 1).upper())) {
+                    while (open.size() > 1 && i >= open.peek().end()) {
+                        open.pop();
+                    }
+                    final Scope scope = subquery(tokens, i + 1, open);
+                    if (scope != null) {
+                        scopes.add(scope);
+                        open.push(scope);
+                    }
+                }
+            }
+            return scopes;
+        }
+
+        private Scope subquery(final List<Token> tokens, final int select, final Deque<Scope> open) {
+            final int depth = tokens.get(select).depth();
+            // the closing parenthesis is the first token outside of the subquery
+            int end = select + 1;
+            while (end < tokens.size() && tokens.get(end).depth() >= depth) {
+                end++;
+            }
+            final int from = clause(tokens, select + 1, end, depth, Set.of("FROM"));
+            if (from + 1 >= end || tokens.get(from + 1).kind() != Kind.IDENTIFIER) {
+                return null;
+            }
+            final int entity = from + 1;
+            final int fromEnd = clause(tokens, entity + 1, end, depth, FROM_TERMINATORS);
+            final Set<String> variables = variables(tokens, entity + 1, fromEnd);
+
+            // the range variable follows the entity name or the path
+            int variable = entity + 1;
+            while (variable + 1 < fromEnd && tokens.get(variable).isDot()
+                && tokens.get(variable + 1).kind() == Kind.IDENTIFIER) {
+                variable += 2;
+            }
+            if (variable < fromEnd && "AS".equals(tokens.get(variable).upper())) {
+                variable++;
+            }
+            final boolean declared = variable < fromEnd && tokens.get(variable).kind() == Kind.IDENTIFIER
+                && !JOIN_KEYWORDS.contains(tokens.get(variable).upper());
+            final String alias = declared ? tokens.get(variable).text() : null;
+
+            final Token root = tokens.get(entity);
+            final Set<String> entityAttributes = attributes.apply(root.text());
+            final boolean path = variable > entity + 1 && tokens.get(entity + 1).isDot()
+                || "THIS".equals(root.upper())
+                || entityAttributes.isEmpty() && attributeAlias(open, root.text()) != null;
+            if (path) {
+                // the attributes of the path's target are unknown, they are referenced through the variable
+                return new Scope(alias, Set.of(), false, true, variables, end, select, from, fromEnd, entity);
+            }
+            return declared
+                ? new Scope(alias, entityAttributes, false, false, variables, end, select, from, fromEnd, entity)
+                : new Scope(generateAlias(), entityAttributes, true, false, variables, end, select, from, fromEnd,
+                    entity);
+        }
+
+        /**
+         * The index of the first of the keywords at the given depth, {@code end} if there is none.
+         */
+        private int clause(final List<Token> tokens, final int start, final int end, final int depth,
+                           final Set<String> keywords) {
+            for (int i = start; i < end; i++) {
+                final Token token = tokens.get(i);
+                if (token.depth() == depth && token.kind() == Kind.IDENTIFIER && keywords.contains(token.upper())
+                    && !tokens.get(i - 1).isDot()) {
+                    return i;
+                }
+            }
+            return end;
+        }
+
+        /**
+         * The identification variables a from clause declares ({@code Entity v}, {@code Entity AS v},
+         * {@code JOIN v.path w}), in upper case. Join conditions declare none.
+         */
+        private Set<String> variables(final List<Token> tokens, final int start, final int end) {
+            final Set<String> variables = new HashSet<>();
+            boolean condition = false;
+            for (int i = start; i < end; i++) {
+                final Token token = tokens.get(i);
+                if (",".equals(token.text()) && token.kind() == Kind.OTHER
+                    || JOIN_KEYWORDS.contains(token.upper())) {
+                    condition = false;
+                } else if ("ON".equals(token.upper())) {
+                    condition = true;
+                } else if (!condition && token.kind() == Kind.IDENTIFIER && !"AS".equals(token.upper())) {
+                    final Token previous = tokens.get(i - 1);
+                    if (previous.kind() == Kind.IDENTIFIER && !JOIN_KEYWORDS.contains(previous.upper())) {
+                        variables.add(token.upper());
+                    }
+                }
+            }
+            return variables;
+        }
+
+        private String generateAlias() {
+            String alias;
+            do {
+                alias = ALIAS + ++generated;
+            } while (!identifiers.add(alias.toUpperCase(Locale.ROOT)));
+            return alias;
+        }
+    }
+
+    /**
+     * A query or subquery: the identification variable of its entity, the attributes of the entity, whether
+     * the variable is generated, whether the subquery ranges over a path of an enclosing entity, the declared
+     * variables and the token indexes where the scope ends, the subquery starts, its from clause starts and ends
+     * and of its entity name or path ({@code -1} for the statement).
+     */
+    private record Scope(String alias, Set<String> attributes, boolean implicit, boolean path, Set<String> variables,
+                         int end, int start, int from, int fromEnd, int entity) {
     }
 
     private enum Kind {

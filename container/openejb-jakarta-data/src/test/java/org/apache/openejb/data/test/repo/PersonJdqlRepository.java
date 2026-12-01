@@ -59,6 +59,23 @@ public interface PersonJdqlRepository extends DataRepository<Person, Long> {
     @Query("SELECT name WHERE age BETWEEN ?1 AND ?2 ORDER BY age, name")
     Page<String> namesPage(int min, int max, PageRequest pageRequest);
 
+    // the attributes of a subquery belong to its own entity, the attributes only Person has correlate it
+    @Query("SELECT name WHERE age > (SELECT AVG(age) FROM Person) ORDER BY name")
+    List<String> namesOlderThanAverage();
+
+    @Query("SELECT name WHERE age > (SELECT MAX(priority) FROM Task WHERE completed = false) ORDER BY name")
+    List<String> namesOlderThanOpenPriorities();
+
+    @Query("SELECT name WHERE EXISTS (SELECT id FROM Task WHERE title = name AND priority >= ?1) ORDER BY name")
+    List<String> namesOfTaskTitles(int minPriority);
+
+    @Query("SELECT name WHERE NOT EXISTS (SELECT t FROM Task t WHERE t.title = name) ORDER BY name")
+    List<String> namesWithoutTask();
+
+    // p.id <> id compares with the id of the person the outer query ranges over
+    @Query("SELECT name WHERE age IN (SELECT p.age FROM Person p WHERE p.id <> id) ORDER BY name")
+    List<String> namesSharingTheirAge();
+
     @Query("UPDATE Person SET age = age + :years WHERE name = :name")
     int birthday(String name, int years);
 
