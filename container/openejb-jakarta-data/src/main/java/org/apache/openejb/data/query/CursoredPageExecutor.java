@@ -57,11 +57,14 @@ import java.util.Objects;
  *
  * <p>A sort key may be {@code null}. Since databases disagree on where they sort {@code null}, the
  * {@code ORDER BY} clause places the {@code null} values of each sort key that can be {@code null} as if they
- * were greater than any other value ({@code NULLS LAST} for an ascending sort, {@code NULLS FIRST} for a
- * descending sort), and the comparison with the cursor follows that order: a {@code null} key value of the
- * cursor is matched with {@code IS NULL}, and the results after a non-{@code null} key value of an ascending
- * sort include the {@code null} values ({@code (k1 > ?1) OR (k1 IS NULL) OR ...}). Comparing with {@code =},
- * {@code <} or {@code >} alone would match no row for a {@code null} value and silently skip results.</p>
+ * were greater than any other value (last in an ascending sort, first in a descending sort), and the comparison
+ * with the cursor follows that order: a {@code null} key value of the cursor is matched with {@code IS NULL}, and
+ * the results after a non-{@code null} key value of an ascending sort include the {@code null} values
+ * ({@code (k1 > ?1) OR (k1 IS NULL) OR ...}). Comparing with {@code =}, {@code <} or {@code >} alone would match
+ * no row for a {@code null} value and silently skip results. The {@code null} values are placed by sorting on
+ * {@code CASE WHEN k1 IS NULL THEN 1 ELSE 0 END} in front of the key rather than with {@code NULLS FIRST} or
+ * {@code NULLS LAST}, which some persistence providers pass to databases that do not support them (MySQL,
+ * SQL Server).</p>
  *
  * <p>One result more than the size of the page is read to tell whether there is a next page (or, for a
  * page before a cursor, a previous page).</p>
@@ -286,9 +289,10 @@ public final class CursoredPageExecutor {
     }
 
     /**
-     * Appends the sort criteria as the {@code ORDER BY} clause, with {@code NULLS LAST} for an ascending and
-     * {@code NULLS FIRST} for a descending sort key that can be {@code null}, so that every database sorts
-     * {@code null} where {@link #keysetCondition} expects it.
+     * Appends the sort criteria as the {@code ORDER BY} clause, each sort key that can be {@code null} preceded by
+     * {@code CASE WHEN key IS NULL THEN 1 ELSE 0 END} in the same direction, so that every database sorts
+     * {@code null} last in an ascending and first in a descending sort, where {@link #keysetCondition} expects it.
+     * Unlike {@code NULLS LAST} and {@code NULLS FIRST}, a CASE expression is plain SQL that databases support.
      */
     static String appendSorts(final String jpql, final String alias, final List<Sort<?>> sorts,
                               final List<Boolean> nullable) {
@@ -302,11 +306,12 @@ public final class CursoredPageExecutor {
             if (i > 0) {
                 result.append(", ");
             }
+            if (nullable.get(i)) {
+                result.append("CASE WHEN ").append(nullPath(alias, sort)).append(" IS NULL THEN 1 ELSE 0 END")
+                    .append(sort.isAscending() ? " ASC, " : " DESC, ");
+            }
             CriteriaQueryBuilder.appendSortExpression(result, alias, sort.property(), sort.ignoreCase(),
                 sort.isAscending());
-            if (nullable.get(i)) {
-                result.append(sort.isAscending() ? " NULLS LAST" : " NULLS FIRST");
-            }
         }
         return result.toString();
     }

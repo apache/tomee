@@ -49,7 +49,8 @@ import static org.junit.Assert.assertTrue;
 /**
  * Cursor-based pagination over sort keys with {@code null} values. HSQLDB sorts {@code null} first in ascending
  * order, while the pagination places it as if it were the greatest value, so every page boundary is checked
- * against that order, in both directions.
+ * against that order, in both directions. The database dictionary rejects {@code NULLS FIRST} and
+ * {@code NULLS LAST}, which not every database supports, so the queries must place {@code null} without them.
  */
 @RunWith(ApplicationComposer.class)
 public class CursoredPageNullKeyTest {
@@ -76,6 +77,7 @@ public class CursoredPageNullKeyTest {
         unit.setNonJtaDataSource("productPageDatabaseUnmanaged");
         unit.getClazz().add(Product.class.getName());
         unit.setProperty("openjpa.jdbc.SynchronizeMappings", "buildSchema(ForeignKeys=true)");
+        unit.setProperty("openjpa.jdbc.DBDictionary", NoNullsPrecedenceDictionary.class.getName());
         return unit;
     }
 
@@ -133,6 +135,103 @@ public class CursoredPageNullKeyTest {
             }
             Collections.reverse(backward);
             assertEquals("page size " + size, forward, backward);
+        }
+    }
+
+    private void assertPage(final CursoredPage<Product> page, final List<String> expected,
+                            final boolean hasPrevious, final boolean hasNext) {
+        assertEquals(expected, ids(page));
+        assertEquals("has previous page of " + expected, hasPrevious, page.hasPrevious());
+        assertEquals("has next page of " + expected, hasNext, page.hasNext());
+    }
+
+    @Test
+    public void testAscendingNullsOnLastPage() throws Exception {
+        utx.begin();
+        try {
+            seed();
+            // 1.0: P01 P05 P07, 2.0: P02 P09, 3.0: P08, null: P03 P04 P06
+            final Order<Product> order = Order.by(Sort.asc("price"), Sort.asc("productNum"));
+            CursoredPage<Product> page = products.findByProductNumLike("P%", order, PageRequest.ofSize(3));
+            assertPage(page, List.of("P01", "P05", "P07"), false, true);
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P02", "P09", "P08"), true, true);
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P03", "P04", "P06"), true, false);
+
+            // back from the null values to the values before them
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P02", "P09", "P08"), true, true);
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P01", "P05", "P07"), false, true);
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void testDescendingNullsOnFirstPage() throws Exception {
+        utx.begin();
+        try {
+            seed();
+            // null: P03 P04 P06, 3.0: P08, 2.0: P02 P09, 1.0: P01 P05 P07
+            final Order<Product> order = Order.by(Sort.desc("price"), Sort.asc("productNum"));
+            CursoredPage<Product> page = products.findByProductNumLike("P%", order, PageRequest.ofSize(2));
+            assertPage(page, List.of("P03", "P04"), false, true);
+            // the null values continue on the next page and are followed by the greatest value
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P06", "P08"), true, true);
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P02", "P09"), true, true);
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P01", "P05"), true, true);
+            page = products.findByProductNumLike("P%", order, page.nextPageRequest());
+            assertPage(page, List.of("P07"), true, false);
+
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P01", "P05"), true, true);
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P02", "P09"), true, true);
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P06", "P08"), true, true);
+            page = products.findByProductNumLike("P%", order, page.previousPageRequest());
+            assertPage(page, List.of("P03", "P04"), false, true);
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void testIgnoreCaseKeyWithNullsBothDirections() throws Exception {
+        utx.begin();
+        try {
+            seed();
+            em.persist(new Product("P10", "Banana", 0.5));
+            em.flush();
+            // ignoring case: apple P01 P06, banana P03 P08 P10, cherry P05, date P09, null P02 P04 P07
+            final Order<Product> ascending = Order.by(Sort.ascIgnoreCase("name"), Sort.asc("productNum"));
+            CursoredPage<Product> page = products.findByProductNumLike("P%", ascending, PageRequest.ofSize(4));
+            assertPage(page, List.of("P01", "P06", "P03", "P08"), false, true);
+            page = products.findByProductNumLike("P%", ascending, page.nextPageRequest());
+            assertPage(page, List.of("P10", "P05", "P09", "P02"), true, true);
+            page = products.findByProductNumLike("P%", ascending, page.nextPageRequest());
+            assertPage(page, List.of("P04", "P07"), true, false);
+            page = products.findByProductNumLike("P%", ascending, page.previousPageRequest());
+            assertPage(page, List.of("P10", "P05", "P09", "P02"), true, true);
+
+            final Order<Product> descending = Order.by(Sort.descIgnoreCase("name"), Sort.desc("productNum"));
+            page = products.findByProductNumLike("P%", descending, PageRequest.ofSize(4));
+            assertPage(page, List.of("P07", "P04", "P02", "P09"), false, true);
+            page = products.findByProductNumLike("P%", descending, page.nextPageRequest());
+            assertPage(page, List.of("P05", "P10", "P08", "P03"), true, true);
+            page = products.findByProductNumLike("P%", descending, page.nextPageRequest());
+            assertPage(page, List.of("P06", "P01"), true, false);
+            page = products.findByProductNumLike("P%", descending, page.previousPageRequest());
+            assertPage(page, List.of("P05", "P10", "P08", "P03"), true, true);
+            page = products.findByProductNumLike("P%", descending, page.previousPageRequest());
+            assertPage(page, List.of("P07", "P04", "P02", "P09"), false, true);
+        } finally {
+            utx.rollback();
         }
     }
 

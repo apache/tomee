@@ -126,10 +126,14 @@ class CursoredPageExecutorTest {
 
     @Test
     void appendSortsPlacesNullsAsGreatestValue() {
-        assertEquals("SELECT e FROM Item e WHERE e.a = 1 ORDER BY e.name ASC NULLS LAST,"
-                + " LOWER(e.nick) DESC NULLS FIRST, e.id DESC",
+        // a null indicator rather than NULLS LAST / NULLS FIRST, which not every database supports
+        assertEquals("SELECT e FROM Item e WHERE e.a = 1 ORDER BY CASE WHEN e.name IS NULL THEN 1 ELSE 0 END ASC,"
+                + " e.name ASC, CASE WHEN e.nick IS NULL THEN 1 ELSE 0 END DESC, LOWER(e.nick) DESC, e.id DESC",
             CursoredPageExecutor.appendSorts("SELECT e FROM Item e WHERE e.a = 1 ", "e",
                 List.of(Sort.asc("name"), Sort.descIgnoreCase("nick"), Sort.desc("id")), List.of(true, true, false)));
+        assertEquals("SELECT e FROM Item e ORDER BY CASE WHEN name IS NULL THEN 1 ELSE 0 END DESC, name DESC",
+            CursoredPageExecutor.appendSorts("SELECT e FROM Item e", null, List.of(Sort.desc("name")),
+                List.of(true)));
     }
 
     @Test
