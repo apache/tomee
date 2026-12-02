@@ -136,13 +136,23 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
             this.name = name;
         }
 
+        // TomEE registers the pool MBean itself, see initJmx(String) and internalJMXUnregister(),
+        // so the tomcat-jdbc registration paths are disabled.
+
         @Override
         protected void registerJmx() {
             // no-op
         }
 
         @Override
-        protected void unregisterJmx() {
+        protected ConnectionPool publishJmx() {
+            // preRegister() calls this directly instead of registerJmx().
+            // Returning null publishes nothing, so tomcat-jdbc keeps no handle and skips the connection sweep.
+            return null;
+        }
+
+        @Override
+        protected void unregisterJmx(final ObjectName name) {
             // no-op
         }
 
@@ -170,6 +180,9 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
                 try {
                     if (pool.getJmxPool() != null) {
                         LocalMBeanServer.get().registerMBean(pool.getJmxPool(), internalOn);
+                        // connections publish themselves below the pool MBean on connect,
+                        // the ones the pool already created have to be published now
+                        pool.registerConnectionMBeans();
                     }
                 } catch (final Exception e) {
                     LOGGER.error("Unable to register JDBC pool with JMX", e);
@@ -181,6 +194,14 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
 
         public void internalJMXUnregister() {
             if (internalOn != null) {
+                final ConnectionPool p = pool;
+                if (p != null) {
+                    try {
+                        p.unregisterConnectionMBeans();
+                    } catch (final Exception e) {
+                        LOGGER.error("Unable to unregister JDBC pool connections with JMX", e);
+                    }
+                }
                 try {
                     LocalMBeanServer.get().unregisterMBean(internalOn);
                 } catch (final Exception e) {
