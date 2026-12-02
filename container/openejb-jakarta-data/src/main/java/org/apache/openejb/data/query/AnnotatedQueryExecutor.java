@@ -17,6 +17,7 @@
 package org.apache.openejb.data.query;
 
 import jakarta.data.Sort;
+import jakarta.data.exceptions.MappingException;
 import jakarta.data.page.CursoredPage;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
@@ -277,16 +278,25 @@ public final class AnnotatedQueryExecutor {
             return null;
         }
 
-        if (returnType.equals(long.class) || returnType.equals(Long.class)) {
-            return ((Number) query.getSingleResult()).longValue();
-        }
-
-        if (returnType.equals(int.class) || returnType.equals(Integer.class)) {
-            return ((Number) query.getSingleResult()).intValue();
-        }
-
-        if (returnType.equals(boolean.class) || returnType.equals(Boolean.class)) {
-            return !query.getResultList().isEmpty();
+        // a single value like any other single result type: the selected value itself, never whether a row exists
+        if (returnType.equals(long.class) || returnType.equals(Long.class)
+            || returnType.equals(int.class) || returnType.equals(Integer.class)
+            || returnType.equals(boolean.class) || returnType.equals(Boolean.class)) {
+            final Object value = ResultAdapter.singleResult(query.getResultList(), method);
+            if (value == null && !returnType.isPrimitive()) {
+                return null;
+            }
+            if (value instanceof Number number && (returnType.equals(long.class) || returnType.equals(Long.class))) {
+                return number.longValue();
+            }
+            if (value instanceof Number number && (returnType.equals(int.class) || returnType.equals(Integer.class))) {
+                return number.intValue();
+            }
+            if (value instanceof Boolean && (returnType.equals(boolean.class) || returnType.equals(Boolean.class))) {
+                return value;
+            }
+            throw new MappingException("The result " + value + " of repository method " + method.getName()
+                + " cannot be returned as " + returnType);
         }
 
         if (List.class.isAssignableFrom(returnType) || Collection.class.isAssignableFrom(returnType)) {

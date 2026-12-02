@@ -18,6 +18,8 @@ package org.apache.openejb.data.test;
 
 import jakarta.annotation.Resource;
 import jakarta.data.Sort;
+import jakarta.data.exceptions.EmptyResultException;
+import jakarta.data.exceptions.MappingException;
 import jakarta.data.page.Page;
 import jakarta.data.page.PageRequest;
 import jakarta.inject.Inject;
@@ -44,6 +46,7 @@ import java.util.Properties;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -117,6 +120,26 @@ public class JdqlQueryTest {
             persistPeople();
             assertEquals(List.of("Alice", "Bob", "Dave"), repo.namesOfAgeAtLeast(30));
             assertArrayEquals(new int[]{50, 40, 30, 20}, repo.agesDescending());
+        } finally {
+            utx.rollback();
+        }
+    }
+
+    @Test
+    public void singleValueResults() throws Exception {
+        utx.begin();
+        try {
+            persistPeople();
+            em.persist(new Task("open task", "open", 1, false));
+            em.persist(new Task("done task", "done", 2, true));
+            em.flush();
+
+            assertFalse(repo.taskCompleted("open task"));
+            assertTrue(repo.taskCompleted("done task"));
+            assertThrows(EmptyResultException.class, () -> repo.taskCompleted("missing task"));
+            assertEquals(40, repo.ageOf("Bob"));
+            assertThrows(EmptyResultException.class, () -> repo.ageOf("Eve"));
+            assertThrows(MappingException.class, () -> repo.nameAsBoolean("Bob"));
         } finally {
             utx.rollback();
         }

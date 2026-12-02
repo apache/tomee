@@ -76,6 +76,16 @@ public interface PersonJdqlRepository extends DataRepository<Person, Long> {
     @Query("SELECT name WHERE age IN (SELECT p.age FROM Person p WHERE p.id <> id) ORDER BY name")
     List<String> namesSharingTheirAge();
 
+    // single values: the selected value itself, not whether a row exists
+    @Query("SELECT t.completed FROM Task t WHERE t.title = ?1")
+    boolean taskCompleted(String title);
+
+    @Query("SELECT age WHERE name = ?1")
+    int ageOf(String name);
+
+    @Query("SELECT name WHERE name = ?1")
+    boolean nameAsBoolean(String name);
+
     @Query("UPDATE Person SET age = age + :years WHERE name = :name")
     int birthday(String name, int years);
 
