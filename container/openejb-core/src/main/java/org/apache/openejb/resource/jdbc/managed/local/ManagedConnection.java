@@ -169,7 +169,13 @@ public class ManagedConnection implements InvocationHandler {
                     }
 
                     registry.putResource(key, proxy);
-                    transaction.registerSynchronization(new ClosingSynchronization());
+                    try {
+                        transaction.registerSynchronization(new ClosingSynchronization());
+                    } catch (final RollbackException markedForRollback) {
+                        // a transaction marked for rollback refuses synchronizations but the connection is already
+                        // borrowed and enlisted: an interposed synchronization is still accepted, use it to release it
+                        registry.registerInterposedSynchronization(new ClosingSynchronization());
+                    }
 
                     if (xaConnection == null) {
                         try {
@@ -189,7 +195,9 @@ public class ManagedConnection implements InvocationHandler {
                 return invokeUnderTransaction(method, args);
             }
 
-            if ("isClosed".equals(mtdName) && closed) {
+            // the transaction is completing or completed: a proxy without a physical connection must not borrow one
+            // now (e.g. isClosed() called from afterCompletion by a JPA provider), nothing would return it to the pool
+            if ("isClosed".equals(mtdName) && (closed || delegate == null)) {
                 return true;
             }
             if ("close".equals(mtdName)) { // let it be handled by the ClosingSynchronisation since we have a tx there
