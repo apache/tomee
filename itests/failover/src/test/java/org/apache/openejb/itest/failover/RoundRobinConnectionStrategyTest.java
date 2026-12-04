@@ -102,7 +102,12 @@ public class RoundRobinConnectionStrategyTest {
             multipoint.set("discoveryName", name);
 
             logger.info("Starting Root server");
-            root.start();
+
+            // The other servers join the cluster through the root's multipoint port ("initialServers").
+            // If one of them tries before the root is listening, its join attempt is refused and it only
+            // retries after the multipoint reconnectDelay (30 seconds), so it stays out of the cluster for
+            // longer than the test waits. Wait for the root to be ready before starting the others.
+            root.start(1, TimeUnit.MINUTES);
         }
 
         final Services services = new Services();
@@ -262,24 +267,34 @@ public class RoundRobinConnectionStrategyTest {
         }
 
         public boolean add(final URI uri) {
-            return expected.add(uri);
+            lock.lock();
+            try {
+                return expected.add(uri);
+            } finally {
+                lock.unlock();
+            }
         }
 
         public boolean remove(final URI o) {
-            return expected.remove(o);
+            lock.lock();
+            try {
+                return expected.remove(o);
+            } finally {
+                lock.unlock();
+            }
         }
 
         public void observe(@Observes final ClusterMetaDataUpdated updated) {
-            found.clear();
-            Collections.addAll(found, updated.getClusterMetaData().getLocations());
+            lock.lock();
+            try {
+                found.clear();
+                Collections.addAll(found, updated.getClusterMetaData().getLocations());
 
-            if (expected.equals(found)) {
-                lock.lock();
-                try {
-                    condition.signal();
-                } finally {
-                    lock.unlock();
+                if (expected.equals(found)) {
+                    condition.signalAll();
                 }
+            } finally {
+                lock.unlock();
             }
         }
 
@@ -312,11 +327,17 @@ public class RoundRobinConnectionStrategyTest {
 
 
         public boolean await(final long timeout, final TimeUnit unit) throws InterruptedException {
-            if (expected.equals(found)) return true;
-
             lock.lock();
             try {
-                return condition.await(timeout, unit);
+                // check under the lock, so an update arriving between the check and the wait is not lost
+                long remaining = unit.toNanos(timeout);
+                while (!expected.equals(found)) {
+                    if (remaining <= 0) {
+                        return false;
+                    }
+                    remaining = condition.awaitNanos(remaining);
+                }
+                return true;
             } finally {
                 lock.unlock();
             }
