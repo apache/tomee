@@ -17,6 +17,7 @@
 package org.apache.tomee.catalina;
 
 import org.apache.openejb.cdi.CdiAppContextsService;
+import org.apache.openejb.cdi.WebappWebBeansContext;
 import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.spi.SecurityService;
 import org.apache.webbeans.config.WebBeansContext;
@@ -153,6 +154,7 @@ public class EEFilter implements Filter {
     public static class AsynContextWrapper implements AsyncContext {
         private final AsyncContext delegate;
         private final CdiAppContextsService service;
+        private final ContextsService parentService;
         private final ServletResponse response;
         private volatile ServletRequest request;
         private volatile ServletRequestEvent event;
@@ -161,6 +163,9 @@ public class EEFilter implements Filter {
                                   final ServletResponse response, final WebBeansContext webBeansContext) {
             this.delegate = asyncContext;
             this.service = CdiAppContextsService.class.cast(webBeansContext.getService(ContextsService.class));
+            this.parentService = webBeansContext instanceof WebappWebBeansContext
+                    ? ((WebappWebBeansContext) webBeansContext).getParent().getContextsService()
+                    : null;
             this.event = null;
             this.request = request;
             this.response = response;
@@ -168,6 +173,9 @@ public class EEFilter implements Filter {
 
         private boolean startRequestScope() {
             if (service.getRequestContext(false) == null) {
+                if (parentService != null) { // start before child
+                    parentService.startContext(RequestScoped.class, getEvent());
+                }
                 service.startContext(RequestScoped.class, getEvent());
                 return true;
             }
@@ -175,7 +183,17 @@ public class EEFilter implements Filter {
         }
 
         private void stopRequestScope() {
-            service.endContext(RequestScoped.class, getEvent());
+            try {
+                service.endContext(RequestScoped.class, getEvent());
+                if (parentService != null) { // end after child
+                    parentService.endContext(RequestScoped.class, getEvent());
+                }
+            } finally {
+                service.removeThreadLocals();
+                if (parentService != null) {
+                    parentService.removeThreadLocals();
+                }
+            }
         }
 
         private ServletRequestEvent getEvent() {

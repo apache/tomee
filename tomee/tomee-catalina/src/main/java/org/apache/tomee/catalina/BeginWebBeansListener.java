@@ -102,6 +102,9 @@ public class BeginWebBeansListener implements ServletContextListener, ServletReq
             }
         } finally {
             contextsService.removeThreadLocals();
+            if (webBeansContext instanceof WebappWebBeansContext) {
+                ((WebappWebBeansContext) webBeansContext).getParent().getContextsService().removeThreadLocals();
+            }
             ThreadSingletonServiceImpl.enter((WebBeansContext) oldContext);
         }
     }

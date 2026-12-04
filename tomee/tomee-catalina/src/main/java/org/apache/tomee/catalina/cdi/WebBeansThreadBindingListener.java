@@ -19,6 +19,7 @@ package org.apache.tomee.catalina.cdi;
 import jakarta.enterprise.context.RequestScoped;
 
 import org.apache.catalina.ThreadBindingListener;
+import org.apache.openejb.cdi.WebappWebBeansContext;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.spi.ContextsService;
 
@@ -30,27 +31,76 @@ import org.apache.webbeans.spi.ContextsService;
  * different Thread.
  * Thus, in order to release e.g. locks on Conversations and prevent mem leaks
  * we need to end the request on unbind() as well.
+ * The thread locals of the ContextsService are removed as well, like
+ * BeginWebBeansListener does for synchronous requests.
  * Note that the ContextsService will do nothing if the Request was already
  * properly destroyed in standard synchronous Servlet Requests.
+ * <p>
+ * Tomcat also binds a thread that is in the middle of a request if its context
+ * class loader is not the one of the web application at that time, e.g. when a
+ * JAX-RS resource invalidates the session. The contexts of the running request
+ * are not touched when such a nested binding ends.
  */
 public class WebBeansThreadBindingListener implements ThreadBindingListener {
 
     private final ContextsService contextsService;
+    private final ContextsService parentContextsService;
     private final ThreadBindingListener delegate;
+
+    /**
+     * How many times the current thread got bound while it already was in a request.
+     */
+    private final ThreadLocal<Integer> nestedBindings = new ThreadLocal<>();
 
     public WebBeansThreadBindingListener(WebBeansContext webBeansContext, ThreadBindingListener delegate) {
         this.contextsService = webBeansContext.getContextsService();
+        this.parentContextsService = webBeansContext instanceof WebappWebBeansContext
+                ? ((WebappWebBeansContext) webBeansContext).getParent().getContextsService()
+                : null;
         this.delegate = delegate;
     }
 
     @Override
     public void bind() {
+        if (isInRequest()) {
+            final Integer nested = nestedBindings.get();
+            nestedBindings.set(nested == null ? 1 : nested + 1);
+        } else {
+            nestedBindings.remove();
+        }
         delegate.bind();
+    }
+
+    /**
+     * The request can also be the one of another web application of the same EAR.
+     */
+    private boolean isInRequest() {
+        return contextsService.getCurrentContext(RequestScoped.class, false) != null
+                || parentContextsService != null && parentContextsService.getCurrentContext(RequestScoped.class, false) != null;
     }
 
     @Override
     public void unbind() {
-        contextsService.endContext(RequestScoped.class, null);
+        final Integer nested = nestedBindings.get();
+        if (nested != null) {
+            if (nested > 1) {
+                nestedBindings.set(nested - 1);
+            } else {
+                nestedBindings.remove();
+            }
+        } else {
+            try {
+                contextsService.endContext(RequestScoped.class, null);
+                if (parentContextsService != null) { // end after child
+                    parentContextsService.endContext(RequestScoped.class, null);
+                }
+            } finally {
+                contextsService.removeThreadLocals();
+                if (parentContextsService != null) {
+                    parentContextsService.removeThreadLocals();
+                }
+            }
+        }
         delegate.unbind();
     }
 }
