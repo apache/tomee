@@ -17,6 +17,7 @@
 package org.apache.openejb.data.test;
 
 import jakarta.annotation.Resource;
+import jakarta.data.exceptions.EmptyResultException;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -40,7 +41,7 @@ import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(ApplicationComposer.class)
@@ -169,11 +170,10 @@ public class ExtendedCrudTest {
     }
 
     @Test
-    public void testFindBySingleEntityReturnNull() throws Exception {
+    public void testFindBySingleEntityWithoutResultThrows() throws Exception {
         utx.begin();
         try {
-            final Person person = repo.findByName("DoesNotExist");
-            assertNull(person);
+            assertThrows(EmptyResultException.class, () -> repo.findByName("DoesNotExist"));
         } finally {
             utx.rollback();
         }

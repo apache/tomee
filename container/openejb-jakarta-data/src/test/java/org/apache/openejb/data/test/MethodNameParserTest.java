@@ -18,13 +18,16 @@ package org.apache.openejb.data.test;
 
 import org.apache.openejb.data.query.MethodNameParser;
 import org.apache.openejb.data.query.MethodNameParser.Action;
+import org.apache.openejb.data.query.MethodNameParser.Condition;
 import org.apache.openejb.data.query.MethodNameParser.Operator;
 import org.apache.openejb.data.query.MethodNameParser.ParsedQuery;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MethodNameParserTest {
@@ -132,5 +135,187 @@ class MethodNameParserTest {
         assertNotNull(result);
         assertEquals(1, result.conditions().size());
         assertEquals(Operator.LESS_THAN_EQUAL, result.conditions().get(0).operator());
+    }
+
+    @Test
+    void parseFindFirst() {
+        final ParsedQuery result = MethodNameParser.parse("findFirstByNameStartsWithOrderByAgeDesc");
+        assertNotNull(result);
+        assertEquals(Action.FIND, result.action());
+        assertEquals(1, result.first());
+        assertEquals("name", result.conditions().get(0).property());
+        assertEquals(Operator.STARTS_WITH, result.conditions().get(0).operator());
+        assertEquals("age", result.orderClauses().get(0).property());
+    }
+
+    @Test
+    void parseFindFirstN() {
+        final ParsedQuery result = MethodNameParser.parse("findFirst25ByAgeLessThan");
+        assertNotNull(result);
+        assertEquals(25, result.first());
+        assertEquals("age", result.conditions().get(0).property());
+        assertEquals(Operator.LESS_THAN, result.conditions().get(0).operator());
+    }
+
+    @Test
+    void parseFindFirstZeroIsRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> MethodNameParser.parse("findFirst0ByName"));
+    }
+
+    @Test
+    void parseFindWithoutFirstHasNoLimit() {
+        assertEquals(0, MethodNameParser.parse("findByName").first());
+    }
+
+    @Test
+    void parseIgnoredTextBeforeBy() {
+        final ParsedQuery result = MethodNameParser.parse("findAllTasksByName");
+        assertNotNull(result);
+        assertEquals(Action.FIND, result.action());
+        assertEquals("name", result.conditions().get(0).property());
+
+        final ParsedQuery count = MethodNameParser.parse("countTasksByAgeGreaterThan");
+        assertEquals(Action.COUNT, count.action());
+        assertEquals("age", count.conditions().get(0).property());
+    }
+
+    @Test
+    void parseFindWithoutRestriction() {
+        final ParsedQuery result = MethodNameParser.parse("findFirst3OrderByAgeDesc");
+        assertNotNull(result);
+        assertEquals(3, result.first());
+        assertTrue(result.conditions().isEmpty());
+        assertEquals("age", result.orderClauses().get(0).property());
+        assertFalse(result.orderClauses().get(0).ascending());
+    }
+
+    @Test
+    void parseKeywordMustNotBeStartOfLongerWord() {
+        assertNull(MethodNameParser.parse("finder"));
+        assertNull(MethodNameParser.parse("counter"));
+        // "Firstname" is ignored text, not the First keyword
+        final ParsedQuery result = MethodNameParser.parse("findFirstnameByAge");
+        assertNotNull(result);
+        assertEquals(0, result.first());
+    }
+
+    @Test
+    void parseIgnoreCase() {
+        final ParsedQuery result = MethodNameParser.parse("findByNameIgnoreCase");
+        assertNotNull(result);
+        final Condition c = result.conditions().get(0);
+        assertEquals("name", c.property());
+        assertEquals(Operator.EQUAL, c.operator());
+        assertTrue(c.ignoreCase());
+        assertFalse(c.negated());
+    }
+
+    @Test
+    void parseIgnoreCaseWithOperatorAndNotIn() {
+        final ParsedQuery result = MethodNameParser.parse("findByHexadecimalIgnoreCaseBetweenAndHexadecimalNotIn");
+        assertNotNull(result);
+        assertEquals(2, result.conditions().size());
+        final Condition between = result.conditions().get(0);
+        assertEquals("hexadecimal", between.property());
+        assertEquals(Operator.BETWEEN, between.operator());
+        assertTrue(between.ignoreCase());
+        assertFalse(between.negated());
+        final Condition notIn = result.conditions().get(1);
+        assertEquals("hexadecimal", notIn.property());
+        assertEquals(Operator.IN, notIn.operator());
+        assertTrue(notIn.negated());
+        assertFalse(notIn.ignoreCase());
+    }
+
+    @Test
+    void parseIgnoreCaseNot() {
+        final Condition c = MethodNameParser.parse("findByNameIgnoreCaseNotLike").conditions().get(0);
+        assertEquals("name", c.property());
+        assertEquals(Operator.LIKE, c.operator());
+        assertTrue(c.negated());
+        assertTrue(c.ignoreCase());
+    }
+
+    @Test
+    void parseNegatedOperators() {
+        assertNegated("findByNameNotLike", Operator.LIKE);
+        assertNegated("findByAgeNotBetween", Operator.BETWEEN);
+        assertNegated("findByNameNotStartsWith", Operator.STARTS_WITH);
+        assertNegated("findByNameNotContains", Operator.CONTAINS);
+        assertNegated("findByAgeNotGreaterThan", Operator.GREATER_THAN);
+        assertNegated("findByActiveNotTrue", Operator.TRUE);
+    }
+
+    @Test
+    void parseNotEqualAndNotNull() {
+        final Condition notEqual = MethodNameParser.parse("findByNameNotEqual").conditions().get(0);
+        assertEquals("name", notEqual.property());
+        assertEquals(Operator.NOT, notEqual.operator());
+
+        final Condition equal = MethodNameParser.parse("findByNameEqual").conditions().get(0);
+        assertEquals("name", equal.property());
+        assertEquals(Operator.EQUAL, equal.operator());
+
+        final Condition notNull = MethodNameParser.parse("findByNameNotNull").conditions().get(0);
+        assertEquals("name", notNull.property());
+        assertEquals(Operator.NOT_NULL, notNull.operator());
+        assertFalse(notNull.negated());
+    }
+
+    @Test
+    void parsePropertyNamesEndingInKeywordsWithEntity() {
+        // Without the entity the keywords win
+        final Condition guessed = MethodNameParser.parse("findByLoggedIn").conditions().get(0);
+        assertEquals("logged", guessed.property());
+        assertEquals(Operator.IN, guessed.operator());
+
+        // With the entity the existing attribute wins
+        final Condition loggedIn = MethodNameParser.parse("findByLoggedIn", Account.class).conditions().get(0);
+        assertEquals("loggedIn", loggedIn.property());
+        assertEquals(Operator.EQUAL, loggedIn.operator());
+
+        final Condition loggedInNotIn = MethodNameParser.parse("findByLoggedInNotIn", Account.class).conditions().get(0);
+        assertEquals("loggedIn", loggedInNotIn.property());
+        assertEquals(Operator.IN, loggedInNotIn.operator());
+        assertTrue(loggedInNotIn.negated());
+
+        final Condition forgotNot = MethodNameParser.parse("findByForgotNot", Account.class).conditions().get(0);
+        assertEquals("forgotNot", forgotNot.property());
+        assertEquals(Operator.EQUAL, forgotNot.operator());
+
+        final Condition forgotNotNot = MethodNameParser.parse("findByForgotNotNot", Account.class).conditions().get(0);
+        assertEquals("forgotNot", forgotNotNot.property());
+        assertEquals(Operator.NOT, forgotNotNot.operator());
+
+        // A getter in a superclass counts as an attribute too
+        final Condition inherited = MethodNameParser.parse("findByCreatedBetween", Account.class).conditions().get(0);
+        assertEquals("created", inherited.property());
+        assertEquals(Operator.BETWEEN, inherited.operator());
+
+        // An unknown attribute falls back to the keyword reading
+        final Condition unknown = MethodNameParser.parse("findByOtherIgnoreCase", Account.class).conditions().get(0);
+        assertEquals("other", unknown.property());
+        assertTrue(unknown.ignoreCase());
+    }
+
+    private static void assertNegated(final String methodName, final Operator operator) {
+        final Condition c = MethodNameParser.parse(methodName).conditions().get(0);
+        assertEquals(operator, c.operator(), methodName);
+        assertTrue(c.negated(), methodName);
+        assertFalse(c.ignoreCase(), methodName);
+    }
+
+    public static class Auditable {
+        private long createdMillis;
+
+        public long getCreated() {
+            return createdMillis;
+        }
+    }
+
+    public static class Account extends Auditable {
+        private String name;
+        private boolean loggedIn;
+        private String forgotNot;
     }
 }

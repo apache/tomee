@@ -30,7 +30,7 @@
             <property name="cleanOnStartUp">true</property>
             <property name="dir">target/tomee</property>
             <property name="appWorkingDir">target/workdir</property>
-            <property name="catalina_opts">-Xmx512m</property>
+            <property name="catalina_opts">-Xmx512m -Djunit.jupiter.extensions.autodetection.enabled=true -Djakarta.tck.database.type=RELATIONAL</property>
             <property name="properties">
                 openejb.environment.default=true
             </property>
@@ -46,9 +46,17 @@
             <property name="cleanOnStartUp">true</property>
             <property name="dir">target/tomee-plume</property>
             <property name="appWorkingDir">target/workdir-plume</property>
-            <property name="catalina_opts">-Xmx512m</property>
+            <property name="catalina_opts">-Xmx512m -Djunit.jupiter.extensions.autodetection.enabled=true -Djakarta.tck.database.type=RELATIONAL</property>
+            <!-- Derby: EclipseLink maps the TCK's UUID ids to a type HSQLDB rejects -->
+            <property name="additionalLibs">
+                mvn:org.apache.derby:derby:${version.derby}
+                mvn:org.apache.derby:derbyshared:${version.derby}
+            </property>
             <property name="properties">
                 openejb.environment.default=true
+                DefaultDataSource=new://Resource?type=DataSource
+                DefaultDataSource.JdbcDriver=org.apache.derby.iapi.jdbc.AutoloadedDriver
+                DefaultDataSource.JdbcUrl=jdbc:derby:memory:dataTck;create=true
             </property>
         </configuration>
     </container>
@@ -62,7 +70,7 @@
             <property name="cleanOnStartUp">true</property>
             <property name="dir">target/tomee-hibernate</property>
             <property name="appWorkingDir">target/workdir-hibernate</property>
-            <property name="catalina_opts">-Xmx512m</property>
+            <property name="catalina_opts">-Xmx512m -Djunit.jupiter.extensions.autodetection.enabled=true -Djakarta.tck.database.type=RELATIONAL</property>
             <property name="additionalLibs">
                 remove:openjpa
                 mvn:org.hibernate.orm:hibernate-core:${version.hibernate.orm}

@@ -201,6 +201,8 @@
                                 <include>ee/jakarta/tck/data/web/example/ComplexServletTests.java</include>
                                 <include>ee/jakarta/tck/data/web/validation/ValidationTests.java</include>
                             </includes>
+                            <!-- the default run is TomEE Plus (OpenJPA), see the file for its exclusions -->
+                            <excludesFile>${project.basedir}/src/test/exclusions/openjpa.txt</excludesFile>
 
                             <systemPropertyVariables>
                                 <jakarta.tck.database.type>RELATIONAL</jakarta.tck.database.type>
@@ -216,6 +218,7 @@
                                     <goal>test</goal>
                                 </goals>
                                 <configuration>
+                                    <excludesFile>${project.basedir}/src/test/exclusions/none.txt</excludesFile>
                                     <systemPropertyVariables combine.children="append">
                                         <arquillian.launch>tomee-plume</arquillian.launch>
                                     </systemPropertyVariables>
@@ -228,6 +231,7 @@
                                     <goal>test</goal>
                                 </goals>
                                 <configuration>
+                                    <excludesFile>${project.basedir}/src/test/exclusions/none.txt</excludesFile>
                                     <systemPropertyVariables combine.children="append">
                                         <arquillian.launch>tomee-hibernate</arquillian.launch>
                                         <jpa.provider>hibernate</jpa.provider>

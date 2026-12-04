@@ -862,7 +862,7 @@ The properties in this section are system properties. Unless noted otherwise, se
 |`+tomee.jakarta-data.active+`
 |bool
 |`+true+`
-|Set it to `false` to turn off the Jakarta Data CDI extension. `@Repository` interfaces are then neither discovered nor implemented.
+|Set it to `false` to turn off the Jakarta Data CDI extension. `@Repository` interfaces are then neither discovered nor implemented. See link:jakarta-data.html[Jakarta Data].
 
 |`+tomee.mp.scan+`
 |none, all, ...
