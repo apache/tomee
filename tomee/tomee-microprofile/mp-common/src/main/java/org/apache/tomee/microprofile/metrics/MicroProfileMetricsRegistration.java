@@ -16,7 +16,6 @@
  */
 package org.apache.tomee.microprofile.metrics;
 
-import io.smallrye.metrics.jaxrs.JaxRsMetricsServletFilter;
 import jakarta.servlet.FilterRegistration;
 import jakarta.servlet.ServletContainerInitializer;
 import jakarta.servlet.ServletContext;
