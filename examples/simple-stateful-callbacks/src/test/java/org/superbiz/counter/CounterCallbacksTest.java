@@ -23,15 +23,16 @@ import jakarta.ejb.embeddable.EJBContainer;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import javax.naming.NamingException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class CounterCallbacksTest implements ExecutionObserver {
 
-    private List<Object> received = new ArrayList<Object>();
+    // the stateful container's background thread adds the timeout and passivation callbacks
+    private final List<Object> received = new CopyOnWriteArrayList<>();
 
     public Context getContext() throws NamingException {
         final Properties p = new Properties();
@@ -71,10 +72,12 @@ public class CounterCallbacksTest implements ExecutionObserver {
             Assert.assertEquals(1, counterA.increment());
             Assert.assertEquals("increment", this.received.remove(0));
 
-            System.out.println("Waiting 2 seconds...");
-            Thread.sleep(2000);
+            // the container checks its beans every second (Frequency) and removes the timed out ones
+            awaitNext("preDestroy");
 
-            Assert.assertEquals("preDestroy", this.received.remove(0));
+            // that check just ran: start right after it, so the next one cannot come in between the three beans
+            // created below. Two idle beans already reach the Capacity and one of them would be passivated early
+            Thread.sleep(100);
 
             try {
                 counterA.increment();
@@ -103,19 +106,28 @@ public class CounterCallbacksTest implements ExecutionObserver {
             Assert.assertEquals("postConstruct", this.received.remove(0));
             Assert.assertEquals("count", this.received.remove(0));
 
-            System.out.println("Waiting 2 seconds...");
-            Thread.sleep(2000);
-            Assert.assertEquals("prePassivate", this.received.remove(0));
+            // three beans in memory, more than the Capacity: the next check passivates the least recently used one
+            awaitNext("prePassivate");
 
             context.close();
         }
+        // the check after that one removes the two beans left in memory, they timed out
+        awaitNext("preDestroy");
+        awaitNext("preDestroy");
+
         container.close();
 
-        Assert.assertEquals(this.received.toString(),2, this.received.size());
-        Assert.assertEquals("preDestroy", this.received.remove(0));
-        Assert.assertEquals("preDestroy", this.received.remove(0));
-
         Assert.assertTrue(this.received.toString(), this.received.isEmpty());
+    }
+
+    private void awaitNext(final String expected) throws InterruptedException {
+        System.out.println("Waiting for " + expected + "...");
+        final long timeout = System.currentTimeMillis() + 5000;
+        while (this.received.isEmpty() && System.currentTimeMillis() < timeout) {
+            Thread.sleep(10);
+        }
+        Assert.assertFalse("no " + expected + " within 5 seconds", this.received.isEmpty());
+        Assert.assertEquals(expected, this.received.remove(0));
     }
 
     @Override
