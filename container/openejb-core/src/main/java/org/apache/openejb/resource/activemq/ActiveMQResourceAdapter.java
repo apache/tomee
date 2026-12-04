@@ -20,7 +20,9 @@ package org.apache.openejb.resource.activemq;
 import org.apache.activemq.ActiveMQConnection;
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.RedeliveryPolicy;
+import org.apache.activemq.advisory.AdvisorySupport;
 import org.apache.activemq.broker.BrokerService;
+import org.apache.activemq.command.ActiveMQDestination;
 import org.apache.activemq.ra.ActiveMQConnectionRequestInfo;
 import org.apache.activemq.ra.ActiveMQEndpointActivationKey;
 import org.apache.activemq.ra.ActiveMQEndpointWorker;
@@ -120,6 +122,8 @@ public class ActiveMQResourceAdapter extends org.apache.activemq.ra.ActiveMQReso
     @Override
     public void start(final BootstrapContext bootstrapContext) throws ResourceAdapterInternalException {
 
+        initSharedAdvisoryDestinationPaths();
+
         this.bootstrapContext = bootstrapContext;
         final String brokerXmlConfig = getBrokerXmlConfig();
         super.setBrokerXmlConfig(null);
@@ -168,6 +172,25 @@ public class ActiveMQResourceAdapter extends org.apache.activemq.ra.ActiveMQReso
             }
 
             createInternalBroker(brokerXmlConfig, properties);
+        }
+    }
+
+    /**
+     * {@link ActiveMQDestination#getDestinationPaths()} caches its result lazily without safe publication: it assigns
+     * the array to the field before filling it. {@link AdvisorySupport#TEMP_DESTINATION_COMPOSITE_ADVISORY_TOPIC} is a
+     * JVM wide singleton that every connection's {@code AdvisoryConsumer} subscribes to and, over {@code vm://}, the
+     * embedded broker parses that very instance. When two connections start at the same time (for instance an MDB
+     * endpoint worker and an application connection), the broker can read a not yet filled array and fail with a
+     * {@link NullPointerException} in {@code DestinationMapNode}. Computing the paths once here, before any
+     * connection to the broker exists, makes the cached arrays visible to every thread using them later.
+     */
+    private void initSharedAdvisoryDestinationPaths() {
+        final ActiveMQDestination advisoryTopic = AdvisorySupport.TEMP_DESTINATION_COMPOSITE_ADVISORY_TOPIC;
+        advisoryTopic.getDestinationPaths();
+        if (advisoryTopic.isComposite()) {
+            for (final ActiveMQDestination destination : advisoryTopic.getCompositeDestinations()) {
+                destination.getDestinationPaths();
+            }
         }
     }
 
