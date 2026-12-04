@@ -37,6 +37,7 @@ import jakarta.ws.rs.core.Response;
 import java.io.File;
 import java.io.InputStream;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 
@@ -108,6 +109,9 @@ public class DeployInWebAppsDirectoryTest {
         configuration.setVersion(System.getProperty("tomee.version"));
 //        configuration.setDebug(true);
         configuration.setHttpPort(-1);
+        // a random shutdown port too: the default 8005 is shared with any other TomEE/Tomcat on the host,
+        // so our stop() could shut down another server, or our server could fail to bind it and stop right away
+        configuration.setStopPort(-1);
 
         final RemoteTomEEContainer container = new RemoteTomEEContainer();
         container.setup(configuration);
@@ -123,6 +127,10 @@ public class DeployInWebAppsDirectoryTest {
             IO.copy(is, new File(webapps, "connector-sample.ear"));
             final String appUrl = "http://localhost:" + configuration.getHttpPort() + "/sample/";
 
+            // Tomcat only notices the new EAR on its next background scan (backgroundProcessorDelay, 10s),
+            // then extracts, scans and assembles it, so wait on the app answering rather than on a fixed
+            // number of tries: a slow but successful deployment must not fail the test, and a broken one
+            // still fails once the deadline is reached
             attempt(new Callable<Void>() {
 
                 @Override
@@ -130,7 +138,7 @@ public class DeployInWebAppsDirectoryTest {
                     runTests(appUrl);
                     return null;
                 }
-            }, 30);
+            }, 3, TimeUnit.MINUTES);
 
             container.stop();
 
@@ -152,23 +160,26 @@ public class DeployInWebAppsDirectoryTest {
         assertEquals("Hello, world", result);
     }
 
-    private <T> T attempt(final Callable<T> callable, int numberOfAttempts) {
-        int tries = 0;
+    private <T> T attempt(final Callable<T> callable, final long timeout, final TimeUnit unit) {
+        final long deadline = System.nanoTime() + unit.toNanos(timeout);
+        Throwable lastError;
 
-        while (tries < numberOfAttempts) {
+        do {
             try {
                 return callable.call();
             } catch (final Throwable e) {
-                // ignore the exception and try again
-                tries++;
-                try {
-                    Thread.sleep(1000);
-                } catch (final InterruptedException ie) {
-                    // ignore
-                }
+                // not deployed yet (or not working): remember why and try again
+                lastError = e;
             }
-        }
 
-        throw new IllegalStateException("Unable to invoke callable successfully after " + numberOfAttempts + " attempts");
+            try {
+                Thread.sleep(1000);
+            } catch (final InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for the application", ie);
+            }
+        } while (System.nanoTime() - deadline < 0);
+
+        throw new IllegalStateException("Unable to invoke callable successfully within " + timeout + " " + unit, lastError);
     }
 }
