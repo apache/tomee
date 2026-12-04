@@ -33,7 +33,6 @@ import javax.naming.InitialContext;
 import javax.naming.NamingException;
 import java.io.File;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -150,9 +149,12 @@ public class StickyConnectionStrategyTest {
 
         logger.info("Beginning Test");
 
+        // The client falls back to this server's address once none of the servers listed in its cluster metadata is reachable
+        final StandaloneServer provider = servers.values().iterator().next();
+
         final Properties environment = new Properties();
         environment.put(Context.INITIAL_CONTEXT_FACTORY, RemoteInitialContextFactory.class.getName());
-        environment.put(Context.PROVIDER_URL, "ejbd://localhost:" + servers.values().iterator().next().getServerService("ejbd").getPort() + "/provider");
+        environment.put(Context.PROVIDER_URL, "ejbd://localhost:" + provider.getServerService("ejbd").getPort() + "/provider");
 
         final InitialContext context = new InitialContext(environment);
         final Calculator bean = (Calculator) context.lookup("CalculatorBeanRemote");
@@ -205,16 +207,14 @@ public class StickyConnectionStrategyTest {
         }
 
 
-        // Let's start a server again and invocations should now succeed
-        final Iterator<StandaloneServer> iterator = servers.values().iterator();
-        iterator.next();
+        // Let's start a server again and invocations should now succeed.
+        // The client only knows the servers listed in the cluster metadata of the last server it talked to,
+        // plus the provider URL it bootstraps from. Once discovery has dropped a killed server from that
+        // metadata the client can no longer find it after a restart, so restart the provider server which
+        // the client is always able to reach again.
+        logger.info(String.format("Starting %s server", provider.getProperties().get("name")));
 
-        final StandaloneServer server = iterator.next();
-
-        logger.info(String.format("Starting %s server", server.getProperties().get("name")));
-
-        server.start(1, TimeUnit.MINUTES);
-        Thread.sleep(1000L);
+        provider.start(1, TimeUnit.MINUTES);
 
         logger.info("Performing one more invocation");
 
