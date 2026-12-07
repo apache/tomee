@@ -588,10 +588,25 @@ public class URLClassLoaderFirst extends URLClassLoader {
         if (isFilterableResource(name)) {
             final Collection<URL> values = Collections.list(result);
             if (values.size() > 1) {
-                // remove openejb one
+                // remove the openejb one to let the one of the application win. This only works when the container
+                // has a single one: when it has several (TomEE Plume ships the OpenJPA and EclipseLink persistence
+                // providers), dropping the first one the lib/ directory happens to list would only let another
+                // container one win depending on the jar order, so keep them all then
                 final URL url = URLClassLoaderFirst.class.getResource("/" + name);
                 if (url != null) {
-                    values.remove(url);
+                    int containerResources = 0;
+                    try {
+                        final Enumeration<URL> container = URLClassLoaderFirst.class.getClassLoader().getResources(name);
+                        while (containerResources < 2 && container.hasMoreElements()) {
+                            container.nextElement();
+                            containerResources++;
+                        }
+                    } catch (final IOException e) {
+                        containerResources = 1; // keep the historical behavior
+                    }
+                    if (containerResources < 2) {
+                        values.remove(url);
+                    }
                 }
             }
             return Collections.enumeration(values);
