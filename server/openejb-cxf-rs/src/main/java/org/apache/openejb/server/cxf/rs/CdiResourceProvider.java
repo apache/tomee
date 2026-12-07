@@ -31,7 +31,9 @@ import org.apache.webbeans.container.BeanManagerImpl;
 import org.apache.webbeans.inject.OWBInjector;
 import org.apache.webbeans.intercept.InterceptorResolutionService;
 import org.apache.webbeans.portable.InjectionTargetImpl;
+import org.apache.webbeans.proxy.NormalScopeProxyFactory;
 
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.InjectionException;
 import jakarta.enterprise.inject.spi.Bean;
@@ -48,6 +50,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -57,6 +60,10 @@ public abstract class CdiResourceProvider implements ResourceProvider {
     private static final Logger LOGGER = Logger.getInstance(LogCategory.OPENEJB_RS, CdiResourceProvider.class);
 
     public static final String INSTANCE_KEY = CdiResourceProvider.class.getName() + ".instance";
+
+    // the CDI method validation interceptors of Apache BVal and Hibernate Validator
+    private static final Collection<String> VALIDATION_INTERCEPTORS = Arrays.asList(
+            "org.apache.bval.cdi.BValInterceptor", "org.hibernate.validator.cdi.internal.interceptor.ValidationInterceptor");
 
     protected final Collection<Injection> injections;
     protected final Context context;
@@ -72,8 +79,19 @@ public abstract class CdiResourceProvider implements ResourceProvider {
     protected final BeanManagerImpl bm;
     protected final Bean<?> bean;
     protected Constructor<?> constructor;
+    private final boolean validatedByCdi;
 
     public CdiResourceProvider(final ClassLoader loader, final Class<?> clazz, final Collection<Injection> injectionCollection, final Context initialContext, final WebBeansContext owbCtx) {
+        this(loader, clazz, injectionCollection, initialContext, owbCtx, true);
+    }
+
+    /**
+     * @param instantiated {@code true} when this provider creates the resource instances itself and therefore
+     *                     needs a resource constructor, {@code false} when the instance is provided
+     *                     (an {@link jakarta.ws.rs.core.Application#getSingletons() application singleton})
+     */
+    protected CdiResourceProvider(final ClassLoader loader, final Class<?> clazz, final Collection<Injection> injectionCollection,
+                                  final Context initialContext, final WebBeansContext owbCtx, final boolean instantiated) {
         injections = injectionCollection;
         webbeansContext = owbCtx;
         classLoader = loader;
@@ -96,18 +114,49 @@ public abstract class CdiResourceProvider implements ResourceProvider {
 
             if (bean != null && bm.isNormalScope(bean.getScope())) {
                 // singleton is faster
-                normalScopeCreator = new ProvidedInstanceBeanCreator(bm.getReference(bean, bean.getBeanClass(), bm.createCreationalContext(bean)));
+                final Object reference = bm.getReference(bean, bean.getBeanClass(), bm.createCreationalContext(bean));
+                normalScopeCreator = RequestScoped.class == bean.getScope() ?
+                        new RequestContextualInstanceBeanCreator(reference) : new ProvidedInstanceBeanCreator(reference);
             } else {
                 normalScopeCreator = null;
-                validateConstructorExists();
+                if (instantiated) {
+                    validateConstructorExists();
+                }
             }
         } else {
             bean = null;
             normalScopeCreator = null;
-            validateConstructorExists();
+            if (instantiated) {
+                validateConstructorExists();
+            }
         }
 
         findContexts(clazz);
+        validatedByCdi = hasValidationInterceptor();
+    }
+
+    /**
+     * @return {@code true} when the resource is a CDI bean whose invocations the CDI Bean Validation interceptor
+     * validates, then the JAX-RS validation interceptors have nothing left to do
+     */
+    public boolean isValidatedByCdi() {
+        return validatedByCdi;
+    }
+
+    private boolean hasValidationInterceptor() {
+        if (!(bean instanceof InjectionTargetBean<?>)) {
+            return false;
+        }
+        final InterceptorResolutionService.BeanInterceptorInfo info = InjectionTargetImpl.class.cast(InjectionTargetBean.class.cast(bean).getInjectionTarget()).getInterceptorInfo();
+        if (info == null) {
+            return false;
+        }
+        for (final Interceptor<?> interceptor : info.getCdiInterceptors()) {
+            if (interceptor != null && interceptor.getBeanClass() != null && VALIDATION_INTERCEPTORS.contains(interceptor.getBeanClass().getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void findContexts(final Class<?> clazz) {
@@ -262,6 +311,28 @@ public abstract class CdiResourceProvider implements ResourceProvider {
         Object create();
 
         void release();
+    }
+
+    /**
+     * A request scoped resource is a per-request resource: the JAX-RS parameters and contexts are injected in
+     * the instance of the current request, its client proxy would only keep them in its own unused fields.
+     */
+    protected class RequestContextualInstanceBeanCreator implements BeanCreator {
+        private final Object proxy;
+
+        protected RequestContextualInstanceBeanCreator(final Object proxy) {
+            this.proxy = proxy;
+        }
+
+        @Override
+        public Object create() {
+            return NormalScopeProxyFactory.unwrapInstance(proxy);
+        }
+
+        @Override
+        public void release() {
+            // no-op, the request context destroys the instance
+        }
     }
 
     protected class ProvidedInstanceBeanCreator implements BeanCreator {
