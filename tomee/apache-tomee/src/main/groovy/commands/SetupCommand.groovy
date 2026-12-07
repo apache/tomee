@@ -129,11 +129,33 @@ class SetupCommand {
         deleteWithRetry(file: paths.findOpenEJBWebJar('swizzle'))
         deleteWithRetry(file: paths.findTomEELibJar('jakarta.activation-api'))
 
+        // the combined jakartaee-api jar also carries optional technologies a distribution
+        // may not implement (Jakarta Batch and Messaging in the Web Profile ones), drop them
+        def apiExcludes = properties.getProperty('tomee.api.excludes')
+        if (apiExcludes) {
+            stripApi(paths.findTomEELibJar('jakartaee-api'), apiExcludes as String)
+        }
+
         log.info('Assigning execute privileges to scripts in Tomcat bin directory')
         ant.chmod(dir: "${workDir}/apache-tomcat-${tomcatVersion}/bin", perm: 'u+x', includes: '**/*.sh')
 
         deleteWithRetry(dir: "${workDir}/apache-tomcat-${tomcatVersion}/webapps/examples")
         deleteWithRetry(dir: "${workDir}/apache-tomcat-${tomcatVersion}/webapps/tomee")
+    }
+
+    def stripApi(File api, String excludes) {
+        if (api == null || !api.exists()) {
+            throw new Exception('No jakartaee-api jar to strip in the TomEE lib folder')
+        }
+
+        log.info("Removing ${excludes} from ${api.name}")
+        def stripped = new File(api.parentFile, "${api.name}.stripped" as String)
+        ant.zip(destfile: stripped) {
+            // the manifest stays the first entry, JarInputStream based readers don't find it otherwise
+            zipfileset(src: api, includes: 'META-INF/MANIFEST.MF')
+            zipfileset(src: api, excludes: "META-INF/MANIFEST.MF,${excludes}" as String)
+        }
+        ant.move(file: stripped, tofile: api, overwrite: true)
     }
 }
 

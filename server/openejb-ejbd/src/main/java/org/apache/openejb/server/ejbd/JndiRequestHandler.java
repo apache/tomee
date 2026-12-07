@@ -89,6 +89,8 @@ class JndiRequestHandler extends RequestHandler {
     private final ClusterableRequestHandler clusterableRequestHandler;
     private Context rootContext;
 
+    private final boolean jmsApiAvailable;
+
     JndiRequestHandler(final EjbDaemon daemon) throws Exception {
         super(daemon);
         final ContainerSystem containerSystem = SystemInstance.get().getComponent(ContainerSystem.class);
@@ -102,6 +104,17 @@ class JndiRequestHandler extends RequestHandler {
         } catch (NamingException ignore) {
         }
         clusterableRequestHandler = newClusterableRequestHandler();
+        jmsApiAvailable = isJmsApiAvailable();
+    }
+
+    private boolean isJmsApiAvailable() {
+        try {
+            // resolved against the loader the JMS references of this class link against
+            Class.forName("jakarta.jms.ConnectionFactory", false, JndiRequestHandler.class.getClassLoader());
+            return true;
+        } catch (final ClassNotFoundException | NoClassDefFoundError e) {
+            return false;
+        }
     }
 
     public boolean isDebug() {
@@ -292,10 +305,6 @@ class JndiRequestHandler extends RequestHandler {
                     res.setResult(((Referenceable) object).getReference());
                     return;
                 }
-            } else if (object instanceof ConnectionFactory) {
-                res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
-                res.setResult(ConnectionFactory.class.getName());
-                return;
             } else if (object instanceof ValidatorFactory) {
                 res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
                 res.setResult(ValidatorFactory.class.getName());
@@ -304,14 +313,13 @@ class JndiRequestHandler extends RequestHandler {
                 res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
                 res.setResult(Validator.class.getName());
                 return;
-            } else if (object instanceof Queue) {
-                res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
-                res.setResult(Queue.class.getName());
-                return;
-            } else if (object instanceof Topic) {
-                res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
-                res.setResult(Topic.class.getName());
-                return;
+            } else if (jmsApiAvailable) { // Jakarta Messaging is optional (not in the Web Profile)
+                final String jmsResourceType = getJmsResourceType(object);
+                if (jmsResourceType != null) {
+                    res.setResponseCode(ResponseCodes.JNDI_RESOURCE);
+                    res.setResult(jmsResourceType);
+                    return;
+                }
             }
 
             final ServiceRefData serviceRef;
@@ -526,6 +534,17 @@ class JndiRequestHandler extends RequestHandler {
             }
         }
 
+    }
+
+    private String getJmsResourceType(final Object object) {
+        if (object instanceof ConnectionFactory) {
+            return ConnectionFactory.class.getName();
+        } else if (object instanceof Queue) {
+            return Queue.class.getName();
+        } else if (object instanceof Topic) {
+            return Topic.class.getName();
+        }
+        return null;
     }
 
     private void log(final EJBMetaDataImpl metaData) {

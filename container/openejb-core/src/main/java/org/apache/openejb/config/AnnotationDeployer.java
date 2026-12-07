@@ -1924,8 +1924,21 @@ public class AnnotationDeployer implements DynamicDeployer {
 
         private final boolean webserviceAsRemote;
 
+        private final boolean jmsApiAvailable;
+
         public ProcessAnnotatedBeans(final boolean wsAsRemote) {
             webserviceAsRemote = wsAsRemote;
+            jmsApiAvailable = isJmsApiAvailable();
+        }
+
+        private boolean isJmsApiAvailable() {
+            try {
+                // resolved against the loader the JMS annotation references of this class link against
+                Class.forName("jakarta.jms.JMSConnectionFactoryDefinition", false, ProcessAnnotatedBeans.class.getClassLoader());
+                return true;
+            } catch (final ClassNotFoundException | NoClassDefFoundError e) {
+                return false;
+            }
         }
 
         public void deploy(final CdiBeanInfo beanInfo) throws OpenEJBException {
@@ -4097,6 +4110,14 @@ public class AnnotationDeployer implements DynamicDeployer {
                 buildManagedThreadFactoryDefinition(consumer, definition);
             }
 
+            // Jakarta Messaging is optional: the Web Profile distributions do not ship its API,
+            // so its definition annotations can't be resolved (nor used by the application) there
+            if (jmsApiAvailable) {
+                buildJmsDefinitions(consumer, annotationFinder);
+            }
+        }
+
+        private void buildJmsDefinitions(final JndiConsumer consumer, final IAnnotationFinder annotationFinder) {
             //
             // @JMSConnectionFactoryDefinition
             //

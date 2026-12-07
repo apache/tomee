@@ -38,6 +38,8 @@
     <plume.work-dir>${project.build.directory}/plume-work-dir</plume.work-dir>
     <microprofile.work-dir>${project.build.directory}/microprofile-work-dir</microprofile.work-dir>
     <jdk.attach.allowAttachSelf>true</jdk.attach.allowAttachSelf>
+    <!-- optional Jakarta EE APIs the Web Profile based distributions don't implement (Batch, Messaging) -->
+    <webprofile.api-excludes>jakarta/batch/**,jakarta/jms/**,META-INF/maven/jakarta.batch/**,META-INF/maven/jakarta.jms/**,xsd/batchXML_*.xsd,xsd/jobXML_*.xsd</webprofile.api-excludes>
   </properties>
 
   <dependencyManagement>
@@ -396,6 +398,7 @@
                 <configuration>
                   <properties>
                     <tomee.workdir>${webprofile.work-dir}</tomee.workdir>
+                    <tomee.api.excludes>${webprofile.api-excludes}</tomee.api.excludes>
                     <tomee.webapp>tomee-webapp</tomee.webapp>
                     <remove.datestamp>${tomee.version}, ${project.version}, ${version.cxf}</remove.datestamp>
                     <jdk.attach.allowAttachSelf>true</jdk.attach.allowAttachSelf>
@@ -450,6 +453,7 @@
                 <configuration>
                   <properties>
                     <tomee.workdir>${microprofile.work-dir}</tomee.workdir>
+                    <tomee.api.excludes>${webprofile.api-excludes}</tomee.api.excludes>
                     <tomee.webapp>tomee-microprofile-webapp</tomee.webapp>
                     <remove.datestamp>${tomee.version}, ${project.version}, ${version.cxf}</remove.datestamp>
                     <jdk.attach.allowAttachSelf>true</jdk.attach.allowAttachSelf>
