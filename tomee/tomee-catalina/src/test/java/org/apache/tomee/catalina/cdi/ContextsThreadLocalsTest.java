@@ -16,11 +16,14 @@
  */
 package org.apache.tomee.catalina.cdi;
 
-import org.apache.catalina.ThreadBindingListener;
+import org.apache.catalina.connector.Request;
+import org.apache.catalina.connector.Response;
+import org.apache.catalina.valves.ValveBase;
 import org.apache.openejb.cdi.CdiAppContextsService;
 import org.apache.openejb.cdi.WebappWebBeansContext;
 import org.apache.tomee.catalina.BeginWebBeansListener;
 import org.apache.tomee.catalina.EEFilter;
+import org.apache.tomee.catalina.EndWebBeansListener;
 import org.apache.webbeans.config.OpenWebBeansConfiguration;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.web.lifecycle.test.MockHttpSession;
@@ -29,30 +32,26 @@ import org.junit.Test;
 
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.context.SessionScoped;
+import jakarta.enterprise.context.spi.Context;
 import jakarta.servlet.AsyncContext;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletRequestEvent;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 /**
  * The thread locals of the contexts service once a thread is done with a request.
  */
 public class ContextsThreadLocalsTest {
-    private static final ThreadBindingListener NO_OP = new ThreadBindingListener() {
-        @Override
-        public void bind() {
-            // no-op
-        }
-
-        @Override
-        public void unbind() {
-            // no-op
-        }
-    };
-
     private final WebBeansContext application = webBeansContext(null);
     private final WebBeansContext webapp = webBeansContext(application);
 
@@ -62,29 +61,76 @@ public class ContextsThreadLocalsTest {
         contexts(application).removeThreadLocals();
     }
 
+    /**
+     * An asynchronous request keeps its contexts until it is completed.
+     */
     @Test
-    public void unbind() {
-        final WebBeansThreadBindingListener listener = new WebBeansThreadBindingListener(webapp, NO_OP);
-        listener.bind();
+    public void asyncRequest() throws Exception {
+        final TestRequest request = new TestRequest();
+        final ServletRequestEvent event = event(request);
+        final BeginWebBeansListener listener = new BeginWebBeansListener(webapp);
+        listener.requestInitialized(event);
         startRequestAndSession(webapp);
         startRequestAndSession(application);
+        final Context requestContext = contexts(webapp).getRequestContext(false);
+        final Context applicationRequestContext = contexts(application).getRequestContext(false);
 
-        listener.unbind();
+        final AtomicInteger released = new AtomicInteger();
+        CdiAppContextsService.pushRequestReleasable(released::incrementAndGet);
 
+        invoke(request, () -> request.async = true);
+
+        assertNoContexts(webapp);
+        assertNoContexts(application);
+        assertTrue(requestContext.isActive());
+        assertTrue(applicationRequestContext.isActive());
+        assertEquals(1, released.get());
+
+        // an asynchronous dispatch
+        invoke(request, () -> {
+            assertSame(requestContext, contexts(webapp).getRequestContext(false));
+            assertSame(applicationRequestContext, contexts(application).getRequestContext(false));
+            assertNotNull(contexts(webapp).getSessionContext(false));
+            request.async = false;
+        });
+
+        assertNoContexts(webapp);
+        assertNoContexts(application);
+        assertTrue(requestContext.isActive());
+
+        new EndWebBeansListener(webapp).requestDestroyed(event);
+
+        assertSame(requestContext, contexts(webapp).getRequestContext(false));
+        assertSame(applicationRequestContext, contexts(application).getRequestContext(false));
+
+        listener.requestDestroyed(event);
+
+        assertFalse(requestContext.isActive());
+        assertFalse(applicationRequestContext.isActive());
         assertNoContexts(webapp);
         assertNoContexts(application);
     }
 
     @Test
-    public void nestedUnbind() {
-        final WebBeansThreadBindingListener listener = new WebBeansThreadBindingListener(webapp, NO_OP);
+    public void synchronousRequest() throws Exception {
+        final TestRequest request = new TestRequest();
+        final ServletRequestEvent event = event(request);
+        final BeginWebBeansListener listener = new BeginWebBeansListener(webapp);
+        listener.requestInitialized(event);
         startRequestAndSession(webapp);
+        startRequestAndSession(application);
 
-        listener.bind();
-        listener.unbind();
+        invoke(request, () -> {
+        });
 
         assertNotNull(contexts(webapp).getRequestContext(false));
         assertNotNull(contexts(webapp).getSessionContext(false));
+        assertNotNull(contexts(application).getRequestContext(false));
+
+        listener.requestDestroyed(event);
+
+        assertNoContexts(webapp);
+        assertNoContexts(application);
     }
 
     @Test
@@ -119,6 +165,23 @@ public class ContextsThreadLocalsTest {
         assertNoContexts(application);
     }
 
+    private void invoke(final TestRequest request, final Runnable servlet) throws Exception {
+        final AsyncRequestContextsValve valve = new AsyncRequestContextsValve(webapp);
+        valve.setNext(new ValveBase(true) {
+            @Override
+            public void invoke(final Request request, final Response response) {
+                servlet.run();
+            }
+        });
+        valve.invoke(request, null);
+    }
+
+    private static ServletRequestEvent event(final TestRequest request) {
+        final ServletContext servletContext = (ServletContext) Proxy.newProxyInstance(
+                ContextsThreadLocalsTest.class.getClassLoader(), new Class<?>[]{ServletContext.class}, (proxy, method, args) -> null);
+        return new ServletRequestEvent(servletContext, request);
+    }
+
     private static void startRequestAndSession(final WebBeansContext webBeansContext) {
         if (contexts(webBeansContext).getRequestContext(false) == null) {
             contexts(webBeansContext).startContext(RequestScoped.class, null);
@@ -133,6 +196,19 @@ public class ContextsThreadLocalsTest {
 
     private static CdiAppContextsService contexts(final WebBeansContext webBeansContext) {
         return (CdiAppContextsService) webBeansContext.getContextsService();
+    }
+
+    private static class TestRequest extends Request {
+        private boolean async;
+
+        private TestRequest() {
+            super(null, new org.apache.coyote.Request());
+        }
+
+        @Override
+        public boolean isAsync() {
+            return async;
+        }
     }
 
     private static WebBeansContext webBeansContext(final WebBeansContext parent) {

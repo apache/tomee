@@ -112,6 +112,12 @@ public class CdiAppContextsService extends WebContextsService implements Context
         removeThreadLocals();
     }
 
+    @Override
+    public void removeThreadLocals() {
+        runEndRequestTasks();
+        super.removeThreadLocals();
+    }
+
 
     @Override
     protected void destroyRequestContext(Object requestEvent) {

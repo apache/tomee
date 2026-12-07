@@ -121,7 +121,7 @@ import org.apache.tomcat.util.descriptor.web.FilterMap;
 import org.apache.tomcat.util.descriptor.web.ResourceBase;
 import org.apache.tomcat.util.http.CookieProcessor;
 import org.apache.tomcat.util.scan.StandardJarScanFilter;
-import org.apache.tomee.catalina.cdi.WebBeansThreadBindingListener;
+import org.apache.tomee.catalina.cdi.AsyncRequestContextsValve;
 import org.apache.tomee.catalina.cluster.ClusterObserver;
 import org.apache.tomee.catalina.cluster.TomEEClusterListener;
 import org.apache.tomee.catalina.environment.Hosts;
@@ -1826,10 +1826,15 @@ public class TomcatWebAppBuilder implements WebAppBuilder, ContextListener, Pare
                     standardContext.setApplicationLifecycleListeners(newLifecycleListeners);
                 }
 
-                // also add the ThreadBindingListener to clean up async thread executions
+                // request scope for asynchronous dispatches
                 {
-                    WebBeansThreadBindingListener webBeansThreadBindingListener = new WebBeansThreadBindingListener(webBeansContext, standardContext.getThreadBindingListener());
-                    standardContext.setThreadBindingListener(webBeansThreadBindingListener);
+                    final Pipeline pipeline = standardContext.getPipeline();
+                    for (final Valve valve : pipeline.getValves()) { // of the previous start of the context
+                        if (valve instanceof AsyncRequestContextsValve) {
+                            pipeline.removeValve(valve);
+                        }
+                    }
+                    pipeline.addValve(new AsyncRequestContextsValve(webBeansContext));
                 }
 
                 final ContextsService contextsService = webBeansContext.getContextsService();

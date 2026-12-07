@@ -17,8 +17,10 @@
 package org.apache.tomee.catalina;
 
 import org.apache.openejb.cdi.CdiAppContextsService;
+import org.apache.openejb.cdi.WebappWebBeansContext;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.spi.ContextsService;
+import org.apache.webbeans.web.context.WebContextsService;
 
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
@@ -40,6 +42,7 @@ public class EndWebBeansListener implements ServletContextListener, ServletReque
      */
     protected WebBeansContext webBeansContext;
     private final CdiAppContextsService contextsService;
+    private final WebContextsService parentContextsService;
     private final boolean cleanUpSession;
 
     /**
@@ -51,10 +54,14 @@ public class EndWebBeansListener implements ServletContextListener, ServletReque
         this.webBeansContext = webBeansContext;
         if (webBeansContext != null) {
             this.contextsService = CdiAppContextsService.class.cast(webBeansContext.getService(ContextsService.class));
+            this.parentContextsService = webBeansContext instanceof WebappWebBeansContext
+                    ? (WebContextsService) ((WebappWebBeansContext) webBeansContext).getParent().getContextsService()
+                    : null;
             this.cleanUpSession = Boolean.parseBoolean(webBeansContext.getOpenWebBeansConfiguration()
                     .getProperty("tomee.session.remove-cdi-beans-on-passivate", "false"));
         } else {
             this.contextsService = null;
+            this.parentContextsService = null;
             this.cleanUpSession = false; // ignored anyway
         }
     }
@@ -64,7 +71,16 @@ public class EndWebBeansListener implements ServletContextListener, ServletReque
      */
     @Override
     public void requestDestroyed(ServletRequestEvent event) {
-        // no-op
+        if (contextsService == null || event == null) {
+            return;
+        }
+
+        // the request listeners of the application are called after this one and run in the request
+        // scope, also at the end of an asynchronous request
+        if (parentContextsService != null) {
+            parentContextsService.associateRequest(event.getServletRequest());
+        }
+        contextsService.associateRequest(event.getServletRequest());
     }
 
     /**

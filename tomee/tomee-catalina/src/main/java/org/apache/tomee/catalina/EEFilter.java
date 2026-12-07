@@ -22,6 +22,7 @@ import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.spi.SecurityService;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.spi.ContextsService;
+import org.apache.webbeans.web.context.WebContextsService;
 
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.servlet.AsyncContext;
@@ -33,7 +34,6 @@ import jakarta.servlet.FilterConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
-import jakarta.servlet.ServletRequestEvent;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
@@ -152,68 +152,79 @@ public class EEFilter implements Filter {
     }
 
     public static class AsynContextWrapper implements AsyncContext {
+        private static final Runnable NO_OP = () -> {
+        };
+
         private final AsyncContext delegate;
         private final CdiAppContextsService service;
-        private final ContextsService parentService;
+        private final WebContextsService parentService;
         private final ServletResponse response;
         private volatile ServletRequest request;
-        private volatile ServletRequestEvent event;
 
         public AsynContextWrapper(final AsyncContext asyncContext, final ServletRequest request,
                                   final ServletResponse response, final WebBeansContext webBeansContext) {
             this.delegate = asyncContext;
             this.service = CdiAppContextsService.class.cast(webBeansContext.getService(ContextsService.class));
             this.parentService = webBeansContext instanceof WebappWebBeansContext
-                    ? ((WebappWebBeansContext) webBeansContext).getParent().getContextsService()
+                    ? (WebContextsService) ((WebappWebBeansContext) webBeansContext).getParent().getContextsService()
                     : null;
-            this.event = null;
             this.request = request;
             this.response = response;
         }
 
-        private boolean startRequestScope() {
-            if (service.getRequestContext(false) == null) {
-                if (parentService != null) { // start before child
-                    parentService.startContext(RequestScoped.class, getEvent());
-                }
-                service.startContext(RequestScoped.class, getEvent());
-                return true;
+        /**
+         * Asynchronous tasks and listeners run in the request scope of their request, or in one of
+         * their own once the request is over.
+         *
+         * @return what leaves the request scope again
+         */
+        private Runnable enterRequestScope() {
+            if (service.getRequestContext(false) != null) {
+                return NO_OP;
             }
-            return false;
+
+            attach();
+            if (service.getRequestContext(false) != null) {
+                return this::detach;
+            }
+
+            if (parentService != null) { // start before child
+                parentService.startContext(RequestScoped.class, null);
+            }
+            service.startContext(RequestScoped.class, null);
+            return this::stopRequestScope;
+        }
+
+        private void attach() {
+            try {
+                final ServletRequest request = getRequest();
+                if (request != null) {
+                    if (parentService != null) {
+                        parentService.associateRequest(request);
+                    }
+                    service.associateRequest(request);
+                }
+            } catch (final IllegalStateException e) {
+                // the request is done and can't be used anymore
+            }
+        }
+
+        private void detach() {
+            service.removeThreadLocals();
+            if (parentService != null) {
+                parentService.removeThreadLocals();
+            }
         }
 
         private void stopRequestScope() {
             try {
-                service.endContext(RequestScoped.class, getEvent());
+                service.endContext(RequestScoped.class, null);
                 if (parentService != null) { // end after child
-                    parentService.endContext(RequestScoped.class, getEvent());
+                    parentService.endContext(RequestScoped.class, null);
                 }
             } finally {
-                service.removeThreadLocals();
-                if (parentService != null) {
-                    parentService.removeThreadLocals();
-                }
+                detach();
             }
-        }
-
-        private ServletRequestEvent getEvent() {
-            if (event != null) {
-                return event;
-            }
-
-            if (request == null) {
-                return null;
-            }
-
-            final ServletRequest request = getRequest();
-            if (event == null || event.getServletRequest() != request) {
-                synchronized (this) {
-                    if (event == null || event.getServletRequest() != request) {
-                        event = new ServletRequestEvent(request.getServletContext(), request);
-                    }
-                }
-            }
-            return event;
         }
 
         @Override
@@ -277,13 +288,11 @@ public class EEFilter implements Filter {
 
         @Override
         public void complete() {
-            final boolean created = startRequestScope();
+            final Runnable exit = enterRequestScope();
             try {
                 delegate.complete();
             } finally {
-                if (created) {
-                    stopRequestScope();
-                }
+                exit.run();
             }
         }
 
@@ -292,11 +301,11 @@ public class EEFilter implements Filter {
             delegate.start(new Runnable() {
                 @Override
                 public void run() {
-                    startRequestScope();
+                    final Runnable exit = enterRequestScope();
                     try {
                         runnable.run();
                     } finally {
-                        stopRequestScope();
+                        exit.run();
                     }
                 }
             });
@@ -340,49 +349,41 @@ public class EEFilter implements Filter {
 
             @Override
             public void onComplete(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onComplete(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onTimeout(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onTimeout(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onError(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onError(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onStartAsync(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onStartAsync(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
         }
