@@ -122,33 +122,71 @@ public class TomcatJndiBuilder {
         final URI moduleUri = URLs.uri(webAppInfo.moduleId);
 
         for (final EnvEntryInfo ref : webAppInfo.jndiEnc.envEntries) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
         for (final EjbReferenceInfo ref : webAppInfo.jndiEnc.ejbReferences) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
         for (final EjbLocalReferenceInfo ref : webAppInfo.jndiEnc.ejbLocalReferences) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
         for (final PersistenceContextReferenceInfo ref : webAppInfo.jndiEnc.persistenceContextRefs) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref, moduleUri);
         }
         for (final PersistenceUnitReferenceInfo ref : webAppInfo.jndiEnc.persistenceUnitRefs) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref, moduleUri);
         }
         for (final ResourceReferenceInfo ref : webAppInfo.jndiEnc.resourceRefs) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
         for (final ResourceEnvReferenceInfo ref : webAppInfo.jndiEnc.resourceEnvRefs) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
         for (final ServiceReferenceInfo ref : webAppInfo.jndiEnc.serviceRefs) {
+            if (!isCompEnvReference(ref)) {
+                continue;
+            }
             mergeRef(naming, ref);
         }
 
         final ContextTransaction contextTransaction = new ContextTransaction();
         contextTransaction.setProperty(Constants.FACTORY, UserTransactionFactory.class.getName());
         naming.setTransaction(contextTransaction);
+    }
+
+    /**
+     * Tomcat binds the references of its naming resources relative to java:comp/env. A reference the web
+     * module declares in another namespace - java:comp, java:module, java:app or java:global, such as the
+     * built-in java:comp/BeanManager and java:module/ModuleName or an env-entry named java:module/env/name -
+     * is bound where it belongs by {@link #mergeJava(StandardContext)}. Handing it to Tomcat as well binds
+     * it a second time below java:comp/env, as java:comp/env/module/env/name for instance, so that listing
+     * java:comp/env, which is java:module/env in a web module, returns these comp and module entries too.
+     */
+    private boolean isCompEnvReference(final InjectableInfo ref) {
+        final String name = ref.referenceName;
+        return name.startsWith("comp/env/")
+                || !(name.startsWith("comp/") || name.startsWith("module/") || name.startsWith("app/") || name.startsWith("global/"));
     }
 
     public static void mergeJava(final StandardContext standardContext) {
