@@ -19,11 +19,15 @@ package org.apache.openejb.cdi.persistence;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.event.Observes;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.spi.AfterBeanDiscovery;
+import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.Extension;
+import jakarta.enterprise.inject.spi.PassivationCapable;
+import jakarta.interceptor.Interceptor;
 import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -51,8 +55,11 @@ import org.apache.webbeans.config.WebBeansContext;
 
 import javax.naming.NamingException;
 import java.lang.annotation.Annotation;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -79,8 +86,24 @@ import java.util.function.Function;
  *   <li>no {@code EntityManager} bean is registered for a {@code RESOURCE_LOCAL} unit: a
  *       container-managed entity manager is a JTA one, and TomEE does not inject
  *       {@code @PersistenceContext} for such units either;</li>
+ *   <li>the {@code EntityManagerFactory} bean gets no name when the unit name is shared by another
+ *       unit of the same container (units of different modules of an EAR may have the same name) or
+ *       clashes with the name of a bean known when this extension runs, since a duplicate or
+ *       {@code x.y}/{@code x} EL name is a deployment error;</li>
  *   <li>the registration can be switched off with the {@value #ACTIVATION_PROPERTY} property set to
  *       {@code false} on the unit, the application or the system.</li>
+ * </ul>
+ *
+ * <p>Known limitations:
+ * <ul>
+ *   <li>the {@code jakarta.persistence.qualifiers} and {@code jakarta.persistence.scope} properties,
+ *       which the specification allows to override {@code <qualifier>} and {@code <scope>}, are not
+ *       supported;</li>
+ *   <li>the check for application-provided beans, and for bean name clashes, sees the discovered
+ *       beans and the beans other extensions added with {@link AfterBeanDiscovery#addBean(Bean)} in an
+ *       {@code AfterBeanDiscovery} observer running before this one (this observer has a late
+ *       priority), but not the beans other extensions add with {@link AfterBeanDiscovery#addBean()}
+ *       configurators, which the CDI container only deploys after all observers ran.</li>
  * </ul>
  *
  * <p>In an EAR the application-level CDI container gets the beans of the units outside the web
@@ -91,11 +114,17 @@ public class PersistenceCDIExtension implements Extension {
 
     public static final String ACTIVATION_PROPERTY = "tomee.jpa.cdi.beans";
 
+    /**
+     * Prefix of the {@link PassivationCapable#getId() id} of the beans this extension registers.
+     */
+    public static final String BEAN_ID_PREFIX = "tomee.jpa.";
+
     private static final Logger LOGGER = Logger.getInstance(LogCategory.OPENEJB_CDI, PersistenceCDIExtension.class);
 
     private final QualifierFactory qualifierFactory = new QualifierFactory();
 
-    public void registerBeans(@Observes final AfterBeanDiscovery afterBeanDiscovery, final BeanManager beanManager) {
+    public void registerBeans(@Observes @Priority(Interceptor.Priority.PLATFORM_AFTER + 1000) final AfterBeanDiscovery afterBeanDiscovery,
+                              final BeanManager beanManager) {
         final AppInfo appInfo = OpenEJBLifecycle.CURRENT_APP_INFO.get();
         if (appInfo == null || appInfo.persistenceUnits.isEmpty()
                 || !isActive(appInfo.properties.getProperty(ACTIVATION_PROPERTY))) {
@@ -107,14 +136,20 @@ public class PersistenceCDIExtension implements Extension {
             return;
         }
 
+        final List<PersistenceUnitInfo> units = new ArrayList<>();
+        for (final PersistenceUnitInfo unitInfo : appInfo.persistenceUnits) {
+            if (moduleScope.isVisible(appInfo, unitInfo) && isActive(unitInfo.properties.getProperty(ACTIVATION_PROPERTY))) {
+                units.add(unitInfo);
+            }
+        }
+        if (units.isEmpty()) {
+            return;
+        }
+
+        final BeanNames beanNames = new BeanNames(beanManager, units);
         final ClassLoader loader = Thread.currentThread().getContextClassLoader();
         final Map<Set<Annotation>, String> unitsByQualifiers = new HashMap<>();
-        for (final PersistenceUnitInfo unitInfo : appInfo.persistenceUnits) {
-            if (!moduleScope.isVisible(appInfo, unitInfo)
-                    || !isActive(unitInfo.properties.getProperty(ACTIVATION_PROPERTY))) {
-                continue;
-            }
-
+        for (final PersistenceUnitInfo unitInfo : units) {
             final String owner = "persistence unit " + unitInfo.name;
             final Set<Annotation> qualifiers;
             if (unitInfo.qualifiers.isEmpty()) {
@@ -133,12 +168,18 @@ public class PersistenceCDIExtension implements Extension {
 
             final String sameQualifiers = unitsByQualifiers.putIfAbsent(qualifiers, unitInfo.name);
             if (sameQualifiers != null) {
-                LOGGER.warning("Persistence units " + sameQualifiers + " and " + unitInfo.name + " have the same CDI qualifiers "
-                        + qualifiers + ", injecting their beans with these qualifiers is ambiguous");
+                final String message = "Persistence units " + sameQualifiers + " and " + unitInfo.name + " have the same CDI qualifiers "
+                        + qualifiers + ", injecting their beans with these qualifiers is ambiguous";
+                if (unitInfo.qualifiers.isEmpty()) {
+                    // several unqualified units is a common setup, which never injects these beans
+                    LOGGER.info(message);
+                } else {
+                    LOGGER.warning(message);
+                }
             }
 
             LOGGER.debug("Registering CDI beans for persistence unit " + unitInfo.name + " with qualifiers " + qualifiers);
-            new UnitBeans(unitInfo, qualifiers, afterBeanDiscovery, beanManager).register(entityManagerScope);
+            new UnitBeans(unitInfo, qualifiers, afterBeanDiscovery, beanManager).register(entityManagerScope, beanNames.claim(unitInfo));
         }
     }
 
@@ -192,7 +233,7 @@ public class PersistenceCDIExtension implements Extension {
         }
 
         if (!WebappWebBeansContext.class.isInstance(webBeansContext)) {
-            return new ModuleScope(null);
+            return new ModuleScope(null, true);
         }
 
         // the container of a web module of an EAR
@@ -201,7 +242,10 @@ public class PersistenceCDIExtension implements Extension {
             for (final AppContext appContext : containerSystem.getAppContexts()) {
                 for (final WebContext webContext : appContext.getWebContexts()) {
                     if (webContext.getWebbeansContext() == webBeansContext) {
-                        return new ModuleScope(webContext.getId());
+                        // no application-level container (no CDI enabled EJB module): nobody else
+                        // registers the units outside the web modules, e.g. the ones of ear/lib jars
+                        final boolean withApplicationUnits = WebappWebBeansContext.class.cast(webBeansContext).getParent() == null;
+                        return new ModuleScope(webContext.getId(), withApplicationUnits);
                     }
                 }
             }
@@ -215,25 +259,91 @@ public class PersistenceCDIExtension implements Extension {
     /**
      * The units handled by a CDI container: all units outside web modules for the application
      * container (all units for a standalone web application), the units of the web module for the
-     * container of a web module of an EAR.
+     * container of a web module of an EAR, plus the units outside web modules when the EAR has no
+     * application-level container.
      */
     private final class ModuleScope {
         private final String webappId;
+        private final boolean withApplicationUnits;
 
-        private ModuleScope(final String webappId) {
+        private ModuleScope(final String webappId, final boolean withApplicationUnits) {
             this.webappId = webappId;
+            this.withApplicationUnits = withApplicationUnits;
         }
 
         private boolean isVisible(final AppInfo appInfo, final PersistenceUnitInfo unitInfo) {
             if (webappId == null) {
                 return appInfo.webAppAlone || unitInfo.webappName == null;
             }
-            return webappId.equals(unitInfo.webappName);
+            return webappId.equals(unitInfo.webappName) || (withApplicationUnits && unitInfo.webappName == null);
         }
     }
 
     /**
-     * The beans of one persistence unit.
+     * Hands out the {@code EntityManagerFactory} bean names: the unit name, unless it would make the
+     * deployment fail as a duplicate or {@code x.y}/{@code x} EL name.
+     */
+    private final class BeanNames {
+        private final Set<String> taken = new HashSet<>();
+        private final Set<String> sharedUnitNames = new HashSet<>();
+
+        private BeanNames(final BeanManager beanManager, final List<PersistenceUnitInfo> units) {
+            for (final Bean<?> bean : beanManager.getBeans(Object.class, Any.Literal.INSTANCE)) {
+                if (bean.getName() != null) {
+                    taken.add(bean.getName());
+                }
+            }
+
+            final Set<String> unitNames = new HashSet<>();
+            for (final PersistenceUnitInfo unitInfo : units) {
+                if (!unitNames.add(unitInfo.name)) {
+                    sharedUnitNames.add(unitInfo.name);
+                }
+            }
+        }
+
+        /**
+         * @return the bean name of the unit's {@code EntityManagerFactory}, {@code null} for none
+         */
+        private String claim(final PersistenceUnitInfo unitInfo) {
+            final String name = unitInfo.name;
+            if (name == null || name.isEmpty()) {
+                return null;
+            }
+            if (sharedUnitNames.contains(name)) {
+                LOGGER.warning("Several persistence units are named " + name + ", their EntityManagerFactory CDI beans get no bean name");
+                return null;
+            }
+            if (taken.contains(name) || clashesWithTaken(name)) {
+                LOGGER.warning("The bean name " + name + " is already used, or clashes with the name of another bean, "
+                        + "the EntityManagerFactory CDI bean of persistence unit " + name + " gets no bean name");
+                return null;
+            }
+            taken.add(name);
+            return name;
+        }
+
+        // x.y and x conflict (CDI 4.1, 2.6.2): checks both directions
+        private boolean clashesWithTaken(final String name) {
+            for (int dot = name.indexOf('.'); dot > 0; dot = name.indexOf('.', dot + 1)) {
+                if (taken.contains(name.substring(0, dot))) {
+                    return true;
+                }
+            }
+            final String prefix = name + ".";
+            for (final String other : taken) {
+                if (other.startsWith(prefix)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Registers the beans of one persistence unit. It lives only during {@code AfterBeanDiscovery}:
+     * the bean callbacks capture a {@link UnitResources}, not this object, so the event and the
+     * {@code BeanManager} are not retained for the life of the container.
      */
     private final class UnitBeans {
         private final PersistenceUnitInfo unitInfo;
@@ -241,6 +351,7 @@ public class PersistenceCDIExtension implements Extension {
         private final Annotation[] beanQualifiers;
         private final AfterBeanDiscovery afterBeanDiscovery;
         private final BeanManager beanManager;
+        private final UnitResources resources;
 
         private UnitBeans(final PersistenceUnitInfo unitInfo, final Set<Annotation> qualifiers,
                           final AfterBeanDiscovery afterBeanDiscovery, final BeanManager beanManager) {
@@ -248,13 +359,15 @@ public class PersistenceCDIExtension implements Extension {
             this.qualifiers = qualifiers;
             this.afterBeanDiscovery = afterBeanDiscovery;
             this.beanManager = beanManager;
+            this.resources = new UnitResources(unitInfo.id, unitInfo.name);
 
             final Set<Annotation> all = new LinkedHashSet<>(qualifiers);
             all.add(Any.Literal.INSTANCE);
             this.beanQualifiers = all.toArray(new Annotation[0]);
         }
 
-        private void register(final Class<? extends Annotation> entityManagerScope) {
+        private void register(final Class<? extends Annotation> entityManagerScope, final String beanName) {
+            final UnitResources unit = resources;
             if (isFree(EntityManagerFactory.class)) {
                 afterBeanDiscovery.addBean()
                         .id(id(EntityManagerFactory.class))
@@ -262,8 +375,8 @@ public class PersistenceCDIExtension implements Extension {
                         .types(Object.class, EntityManagerFactory.class)
                         .qualifiers(beanQualifiers)
                         .scope(ApplicationScoped.class)
-                        .name(unitInfo.name)
-                        .createWith(creationalContext -> entityManagerFactory());
+                        .name(beanName)
+                        .createWith(creationalContext -> unit.entityManagerFactory());
             }
 
             if (isJta()) {
@@ -274,7 +387,7 @@ public class PersistenceCDIExtension implements Extension {
                             .types(Object.class, EntityManager.class)
                             .qualifiers(beanQualifiers)
                             .scope(entityManagerScope)
-                            .createWith(creationalContext -> entityManager());
+                            .createWith(creationalContext -> unit.entityManager());
                 }
             } else {
                 LOGGER.info("Persistence unit " + unitInfo.name + " is a RESOURCE_LOCAL one, "
@@ -293,13 +406,14 @@ public class PersistenceCDIExtension implements Extension {
                 return;
             }
             // resolved through the factory on each creation, so a reloaded factory is honoured by new instances
+            final UnitResources unit = resources;
             afterBeanDiscovery.addBean()
                     .id(id(type))
                     .beanClass(type)
                     .types(Object.class, type)
                     .qualifiers(beanQualifiers)
                     .scope(Dependent.class)
-                    .createWith(creationalContext -> getter.apply(entityManagerFactory()));
+                    .createWith(creationalContext -> getter.apply(unit.entityManagerFactory()));
         }
 
         /**
@@ -321,17 +435,35 @@ public class PersistenceCDIExtension implements Extension {
         }
 
         private String id(final Class<?> type) {
-            return "tomee.jpa." + type.getName() + "#" + unitInfo.id;
+            return BEAN_ID_PREFIX + type.getName() + "#" + unitInfo.id;
+        }
+    }
+
+    /**
+     * What the beans of a unit need at runtime: the unit's id and name only.
+     */
+    private final class UnitResources {
+        private final String unitId;
+        private final String unitName;
+
+        private UnitResources(final String unitId, final String unitName) {
+            this.unitId = unitId;
+            this.unitName = unitName;
         }
 
         private EntityManager entityManager() {
             final JtaEntityManagerRegistry registry = SystemInstance.get().getComponent(JtaEntityManagerRegistry.class);
             if (registry == null) {
-                throw new IllegalStateException("No JtaEntityManagerRegistry available for persistence unit " + unitInfo.name);
+                throw new IllegalStateException("No JtaEntityManagerRegistry available for persistence unit " + unitName);
             }
-            return new JtaEntityManager(unitInfo.name, registry, entityManagerFactory(), null, false, null);
+            return new JtaEntityManager(unitName, registry, entityManagerFactory(), null, false, null);
         }
 
+        /**
+         * The {@code ReloadableEntityManagerFactory} bound for the unit: the very instance
+         * {@code @PersistenceContext}/{@code @PersistenceUnit} use, so the
+         * {@link JtaEntityManagerRegistry} shares one persistence context per transaction.
+         */
         private EntityManagerFactory entityManagerFactory() {
             final ContainerSystem containerSystem = SystemInstance.get().getComponent(ContainerSystem.class);
             if (containerSystem == null) {
@@ -340,12 +472,12 @@ public class PersistenceCDIExtension implements Extension {
 
             final Object instance;
             try {
-                instance = containerSystem.getJNDIContext().lookup(JndiConstants.PERSISTENCE_UNIT_NAMING_CONTEXT + unitInfo.id);
+                instance = containerSystem.getJNDIContext().lookup(JndiConstants.PERSISTENCE_UNIT_NAMING_CONTEXT + unitId);
             } catch (final NamingException e) {
-                throw new IllegalStateException("Unable to find the EntityManagerFactory of persistence unit " + unitInfo.name, e);
+                throw new IllegalStateException("Unable to find the EntityManagerFactory of persistence unit " + unitName, e);
             }
             if (!EntityManagerFactory.class.isInstance(instance)) {
-                throw new IllegalStateException("Persistence unit " + unitInfo.name + " is bound to "
+                throw new IllegalStateException("Persistence unit " + unitName + " is bound to "
                         + (instance == null ? "null" : instance.getClass().getName()) + ", not an EntityManagerFactory");
             }
             return EntityManagerFactory.class.cast(instance);

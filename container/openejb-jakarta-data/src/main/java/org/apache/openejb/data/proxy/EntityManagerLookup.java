@@ -19,9 +19,11 @@ package org.apache.openejb.data.proxy;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.CDI;
+import jakarta.enterprise.inject.spi.PassivationCapable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 
+import org.apache.openejb.cdi.persistence.PersistenceCDIExtension;
 import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.persistence.JtaEntityManager;
 import org.apache.openejb.persistence.JtaEntityManagerRegistry;
@@ -31,6 +33,7 @@ import javax.naming.Context;
 import javax.naming.NamingException;
 import java.util.HashMap;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -55,7 +58,12 @@ public final class EntityManagerLookup {
     private static EntityManagerFactory lookupViaCDI(final String dataStore) {
         try {
             final BeanManager bm = CDI.current().getBeanManager();
-            final Set<Bean<?>> beans = bm.getBeans(EntityManagerFactory.class);
+            // the container's own persistence unit beans are left to the JNDI lookup: their client proxy
+            // is not equal to the factory @PersistenceContext uses, so the JtaEntityManagerRegistry
+            // would give the repository a persistence context of its own in a transaction
+            final Set<Bean<?>> beans = bm.getBeans(EntityManagerFactory.class).stream()
+                    .filter(bean -> !isPersistenceUnitBean(bean))
+                    .collect(Collectors.toSet());
             if (beans.isEmpty()) {
                 return null;
             }
@@ -80,6 +88,12 @@ public final class EntityManagerLookup {
             LOGGER.log(Level.FINE, "CDI lookup for EntityManagerFactory not available, falling back to JNDI", e);
             return null;
         }
+    }
+
+    private static boolean isPersistenceUnitBean(final Bean<?> bean) {
+        return bean instanceof PassivationCapable passivationCapable
+                && passivationCapable.getId() != null
+                && passivationCapable.getId().startsWith(PersistenceCDIExtension.BEAN_ID_PREFIX);
     }
 
     private static EntityManager lookupViaJNDI(final String dataStore) {
