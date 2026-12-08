@@ -18,6 +18,7 @@
 package org.apache.openejb.config;
 
 import org.apache.openejb.OpenEJBException;
+import org.apache.openejb.cdi.persistence.PersistenceCDIExtension;
 import org.apache.openejb.core.cmp.CmpUtil;
 import org.apache.openejb.core.cmp.jpa.JpaCmpEngine;
 import org.apache.openejb.jee.CmpField;
@@ -246,6 +247,8 @@ class CmpJpaConversion implements DynamicDeployer {
             }
             // properties.setProperty("openjpa.DataCache", "false");
             properties.setProperty("openjpa.Log", "DefaultLevel=INFO");
+            // internal unit of the CMP container, not one the application declared
+            properties.setProperty(PersistenceCDIExtension.ACTIVATION_PROPERTY, "false");
             persistenceUnit.setProperties(properties);
 
             final Persistence persistence = new Persistence();
