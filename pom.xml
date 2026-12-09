@@ -108,6 +108,10 @@
 
     <version.tomee-patch-plugin>0.10</version.tomee-patch-plugin>
 
+    <!-- Reproducible builds, see https://maven.apache.org/guides/mini/guide-reproducible-builds.html.
+         maven-release-plugin updates this timestamp on release. -->
+    <project.build.outputTimestamp>2026-12-07T13:25:13Z</project.build.outputTimestamp>
+
     <!-- Project encoding -->
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
