@@ -217,7 +217,7 @@
               </includes>
               <archive combine.children="append">
                 <manifestEntries>
-                  <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
+                  <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
                 </manifestEntries>
               </archive>
             </configuration>
@@ -622,7 +622,7 @@
               </includes>
               <archive combine.children="append">
                 <manifestEntries>
-                  <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
+                  <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
                 </manifestEntries>
               </archive>
             </configuration>

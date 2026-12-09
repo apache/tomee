@@ -318,11 +318,6 @@
           <version>3.0.1</version>
         </plugin>
         <plugin>
-          <groupId>org.apache.maven.plugins</groupId>
-          <artifactId>maven-jar-plugin</artifactId>
-          <version>3.0.2</version>
-        </plugin>
-        <plugin>
           <groupId>org.codehaus.swizzle</groupId>
           <artifactId>dependency-report-plugin</artifactId>
           <version>1.0.2</version>
@@ -355,7 +350,19 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-assembly-plugin</artifactId>
-          <version>2.4.1</version>
+          <configuration>
+            <!-- do not take the file modes from the working tree, they depend on the umask;
+                 executables get an explicit fileMode in the assembly descriptors -->
+            <archiverConfig>
+              <fileMode>420</fileMode> <!-- 0644 -->
+              <directoryMode>493</directoryMode> <!-- 0755 -->
+            </archiverConfig>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-artifact-plugin</artifactId>
+          <version>3.7.0</version>
         </plugin>
         <plugin>
           <groupId>com.googlecode.jslint4java</groupId>
@@ -548,13 +555,34 @@
         </configuration>
       </plugin>
       <plugin>
+        <!-- maven-jar-plugin rejects invalid module names, and the default tomee.build.name contains the artifactId -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>automatic-module-name</id>
+            <phase>validate</phase>
+            <goals>
+              <goal>regex-property</goal>
+            </goals>
+            <configuration>
+              <name>tomee.automatic.module.name</name>
+              <value>${tomee.build.name}</value>
+              <regex>-</regex>
+              <replacement>.</replacement>
+              <failIfNoMatch>false</failIfNoMatch>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
         <configuration>
           <archive combine.children="append">
             <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
             <manifestEntries>
-              <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
+              <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
             </manifestEntries>
           </archive>
         </configuration>

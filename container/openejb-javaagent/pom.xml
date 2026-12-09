@@ -38,7 +38,7 @@
         <configuration>
           <archive combine.children="append">
             <manifestEntries>
-              <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
+              <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
               <Premain-Class>org.apache.openejb.javaagent.Agent</Premain-Class>
               <Agent-Class>org.apache.openejb.javaagent.Agent</Agent-Class>
               <Can-Redefine-Classes>true</Can-Redefine-Classes>
