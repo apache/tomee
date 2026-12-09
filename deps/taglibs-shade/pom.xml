@@ -201,12 +201,16 @@
                 import java.nio.file.StandardCopyOption
                 import java.time.Instant
                 import java.time.LocalDateTime
+                import java.time.OffsetDateTime
                 import java.time.ZoneOffset
                 import java.util.zip.ZipEntry
                 import java.util.zip.ZipFile
                 import java.util.zip.ZipOutputStream
 
-                def time = LocalDateTime.ofInstant(Instant.parse(project.properties['project.build.outputTimestamp']), ZoneOffset.UTC)
+                // same lookup as the archivers: a -D override wins, and the value is ISO 8601 or seconds since the epoch
+                def outputTimestamp = session.userProperties['project.build.outputTimestamp'] ?: project.properties['project.build.outputTimestamp']
+                def instant = outputTimestamp ==~ /\d+/ ? Instant.ofEpochSecond(outputTimestamp as long) : OffsetDateTime.parse(outputTimestamp).toInstant()
+                def time = LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
                 def rank = { String name -> name == 'META-INF/' ? 0 : (name == 'META-INF/MANIFEST.MF' ? 1 : 2) }
                 def jars = ([project.artifact] + project.attachedArtifacts)*.file.findAll { it != null && it.name.endsWith('.jar') }
                 jars.each { File jar ->
