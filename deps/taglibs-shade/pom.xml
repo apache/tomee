@@ -172,6 +172,65 @@
       </plugin>
       <plugin>
         <!--
+        tomee-patch-plugin rewrites the jars with the current time and in file system order.
+        Rewrite them with sorted entries and project.build.outputTimestamp, so the build is reproducible.
+        -->
+        <groupId>org.codehaus.gmaven</groupId>
+        <artifactId>groovy-maven-plugin</artifactId>
+        <dependencies>
+          <dependency>
+            <groupId>org.codehaus.groovy</groupId>
+            <artifactId>groovy-all</artifactId>
+            <version>${version.groovy}</version>
+          </dependency>
+        </dependencies>
+        <executions>
+          <execution>
+            <id>reproducible-jars</id>
+            <phase>package</phase>
+            <goals>
+              <goal>execute</goal>
+            </goals>
+            <configuration>
+              <source><![CDATA[
+                import java.nio.file.Files
+                import java.nio.file.StandardCopyOption
+                import java.time.Instant
+                import java.time.LocalDateTime
+                import java.time.ZoneOffset
+                import java.util.zip.ZipEntry
+                import java.util.zip.ZipFile
+                import java.util.zip.ZipOutputStream
+
+                def time = LocalDateTime.ofInstant(Instant.parse(project.properties['project.build.outputTimestamp']), ZoneOffset.UTC)
+                def rank = { String name -> name == 'META-INF/' ? 0 : (name == 'META-INF/MANIFEST.MF' ? 1 : 2) }
+                def jars = ([project.artifact] + project.attachedArtifacts)*.file.findAll { it != null && it.name.endsWith('.jar') }
+                jars.each { File jar ->
+                  def tmp = new File(jar.path + '.tmp')
+                  new ZipFile(jar).withCloseable { zip ->
+                    def entries = zip.entries().toList().sort { a, b -> rank(a.name) <=> rank(b.name) ?: a.name <=> b.name }
+                    new ZipOutputStream(new FileOutputStream(tmp)).withCloseable { out ->
+                      entries.each { ZipEntry entry ->
+                        def copy = new ZipEntry(entry.name)
+                        copy.setTimeLocal(time)
+                        out.putNextEntry(copy)
+                        if (!entry.directory) {
+                          zip.getInputStream(entry).withCloseable { out << it }
+                        }
+                        out.closeEntry()
+                      }
+                    }
+                  }
+                  Files.move(tmp.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                  log.info("Rewrote ${jar.name} for reproducible builds")
+                }
+              ]]></source>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!--
         Purpose of build-helper-maven-plugin is to ensure that IntelliJ sees shaded classes.
         When navigating over to java classes in importing modules, the shaded imported classes will
         show as resolved instead of unknown.
