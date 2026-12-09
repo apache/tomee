@@ -823,6 +823,7 @@
                 <!-- local Maven repository of the CI pipeline (Jenkinsfile) -->
                 <exclude>.repository/**</exclude>
                 <exclude>.github/**</exclude>
+                <exclude>.mvn/jvm.config</exclude>
                 <exclude>**/target/**/*</exclude>
                 <exclude>**/js/livereload.js</exclude>
                 <exclude>**/*.ser</exclude>
