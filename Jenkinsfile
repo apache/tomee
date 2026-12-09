@@ -62,6 +62,15 @@ pipeline {
                     }
                 }
 
+                // builds twice and compares the artifacts of the second build with the installed ones of the first
+                stage('Reproducible build') {
+                    agent { label 'ubuntu' }
+                    steps {
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn clean install -DskipTests -Pno-examples'
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn clean verify artifact:compare -Dcompare.fail=true -DskipTests -Pno-examples'
+                    }
+                }
+
                 stage('Tests') {
                     agent { label 'ubuntu' }
                     stages {

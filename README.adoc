@@ -103,6 +103,35 @@ execute:
 mvn clean install -pl maven/tomee-embedded-maven-plugin -am -Dmaven.test.skip=true
 ....
 
+==== Reproducible builds
+
+The build is
+https://maven.apache.org/guides/mini/guide-reproducible-builds.html[reproducible]:
+`project.build.outputTimestamp` in the root `pom.xml` is used for every
+timestamp in the artifacts, and `maven-release-plugin` updates it on release.
+Use the same major Java version as the original build, it is recorded in
+the `Build-Jdk-Spec` manifest entry, and build with `umask 022`: the jar
+files take the file modes of the compiled classes.
+
+To check that a change keeps the build reproducible, build and install it,
+then build it again and compare the artifacts with the installed ones:
+
+....
+mvn clean install -Pno-examples -DskipTests
+mvn clean verify artifact:compare -Pno-examples -DskipTests
+....
+
+To check a release (candidate), build its tag in a clean checkout and
+compare the artifacts with the released (or staged) ones:
+
+....
+mvn clean verify artifact:compare -Pno-examples,apache-release -DskipTests -Dgpg.skip -Dreference.repo=central
+....
+
+The `revision` in `openejb-version.properties` is the Git commit, so
+rebuilds have to start from a Git checkout of the tag, not from the
+source release.
+
 === Build with Docker
 
 There is also a `docker-compose.yml` available to build TomEE with several profiles. For a quick build without tests, you can run
