@@ -108,8 +108,8 @@ class SetupCommand {
         }
 
         log.info('Deploying the tomee war')
-        def localRepo = pom.settings.localRepository
-        ant.unzip(src: "${localRepo}/org/apache/tomee/${webapp}/${tomeeVersion}/${webapp}-${tomeeVersion}.zip",
+        // copied from the reactor by maven-dependency-plugin
+        ant.unzip(src: "${workDir}/${webapp}-${tomeeVersion}.zip",
                 dest: "${workDir}/apache-tomcat-${tomcatVersion}/webapps/tomee")
 
         log.info("Installing to: ${catalinaHome}")
