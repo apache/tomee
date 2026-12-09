@@ -28,6 +28,7 @@
   <name>TomEE :: Arquillian Adaptors Parent :: Tests :: JMS</name>
 
   <properties>
+    <tomee.build.name>${project.groupId}.arquillian.tomee.jms.tests</tomee.build.name>
     <profile-under-test>plus</profile-under-test>
 
     <!-- cause mojarra only works with CDI for now -->

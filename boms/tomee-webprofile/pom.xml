@@ -39,6 +39,10 @@
 
   <name>TomEE :: BOMs :: TomEE WebProfile</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.webprofile</tomee.build.name>
+  </properties>
+
   <dependencyManagement>
     <dependencies>
       <dependency>

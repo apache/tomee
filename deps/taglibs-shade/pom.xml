@@ -28,6 +28,10 @@
   <artifactId>taglibs-shade</artifactId>
   <name>TomEE :: Deps :: Taglibs Shade</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.taglibs.shade</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.apache.taglibs</groupId>

@@ -28,6 +28,7 @@
     <name>TomEE :: TCK :: MicroProfile Telemetry Logs TCK</name>
 
     <properties>
+        <tomee.build.name>${project.groupId}.microprofile.telemetry.logs.tck</tomee.build.name>
         <mptelemetry.tck.log.file.path>${java.io.tmpdir}/tomee-otel-logs-tck0.log</mptelemetry.tck.log.file.path>
     </properties>
 

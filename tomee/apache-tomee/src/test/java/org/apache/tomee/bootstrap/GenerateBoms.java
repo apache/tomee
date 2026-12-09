@@ -186,6 +186,7 @@ public class GenerateBoms {
 
             final String pom = template.replace("TomEE Distribution", distribution.getDisplayName())
                     .replace("tomee-distribution", distribution.getName())
+                    .replace("tomee.distribution", toModuleName(distribution.getName()))
                     .replace("<!--dependencies-managed-->", dependenciesManaged)
                     .replace("<!--dependencies-->", dependencies);
 
@@ -197,6 +198,14 @@ public class GenerateBoms {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * The Automatic-Module-Name of a BOM, maven-jar-plugin rejects the dashes of the artifactId.
+     * The expression is added here, the test resources with the templates are filtered.
+     */
+    private String toModuleName(final String artifactId) {
+        return "${project.groupId}." + artifactId.replace('-', '.');
     }
 
     /**
@@ -236,6 +245,7 @@ public class GenerateBoms {
 
             final String pom = template.replace("TomEE Distribution", distribution.getDisplayName() + " API")
                     .replace("tomee-distribution", distribution.getName() + "-api")
+                    .replace("tomee.distribution", toModuleName(distribution.getName() + "-api"))
                     .replaceAll("<dependency>.*</dependency>", "")
                     .replace("<!--dependencies-managed-->", dependenciesManaged)
                     .replace("<!--dependencies-->", dependencies);

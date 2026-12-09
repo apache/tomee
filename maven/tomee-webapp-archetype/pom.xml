@@ -26,6 +26,10 @@ Licensed to the Apache Software Foundation (ASF) under one or more
   <artifactId>tomee-webapp-archetype</artifactId>
   <name>TomEE :: Maven Plugins :: TomEE Webapp Archetype</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.webapp.archetype</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

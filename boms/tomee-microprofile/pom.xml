@@ -39,6 +39,10 @@
 
   <name>TomEE :: BOMs :: TomEE MicroProfile</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.microprofile</tomee.build.name>
+  </properties>
+
   <dependencyManagement>
     <dependencies>
       <dependency>

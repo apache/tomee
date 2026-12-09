@@ -28,6 +28,7 @@
   <version>11.0.0-SNAPSHOT</version>
 
   <properties>
+    <tomee.build.name>${project.groupId}.cdi.embedded</tomee.build.name>
     <testngSuiteXml>src/test/resources/passing.xml</testngSuiteXml>
     <surefire.argline>-Xmx4g</surefire.argline>
   </properties>

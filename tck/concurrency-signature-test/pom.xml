@@ -27,6 +27,7 @@
     <name>TomEE :: TCK :: Concurrency Signature Tests</name>
 
     <properties>
+        <tomee.build.name>${project.groupId}.concurrency.signature.test</tomee.build.name>
         <jakarta.concurrent.tck.version>3.1.1</jakarta.concurrent.tck.version>
         <jakarta.concurrent.api.version>3.1.0</jakarta.concurrent.api.version>
         <sigtest.version>2.3</sigtest.version>

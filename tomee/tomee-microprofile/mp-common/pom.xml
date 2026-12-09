@@ -27,6 +27,10 @@
   <artifactId>mp-common</artifactId>
   <name>TomEE :: TomEE :: MicroProfile Common</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.mp.common</tomee.build.name>
+  </properties>
+
   <dependencyManagement>
     <dependencies>
       <!-- SmallRye API & Impl. -->

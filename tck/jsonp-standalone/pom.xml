@@ -26,6 +26,10 @@
     <artifactId>jsonp-standalone</artifactId>
     <name>TomEE :: TCK :: JSON-P Standalone</name>
 
+    <properties>
+        <tomee.build.name>${project.groupId}.jsonp.standalone</tomee.build.name>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.apache.tomee</groupId>

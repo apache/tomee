@@ -27,6 +27,7 @@
   <name>TomEE :: TCK :: Bean Validation TCK Signature tests</name>
 
   <properties>
+    <tomee.build.name>${project.groupId}.bval.signature.test</tomee.build.name>
     <suiteFile>${project.build.directory}/dependency/beanvalidation-tck-tests-suite.xml</suiteFile>
   </properties>
 

@@ -39,6 +39,10 @@
 
   <name>TomEE :: BOMs :: TomEE Plus</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.plus</tomee.build.name>
+  </properties>
+
   <dependencyManagement>
     <dependencies>
       <dependency>

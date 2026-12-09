@@ -121,6 +121,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.tomee.maven.plugin</tomee.build.name>
     <maven-plugin.prefix>tomee</maven-plugin.prefix>
   </properties>
 </project>

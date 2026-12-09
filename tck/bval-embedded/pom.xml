@@ -26,6 +26,10 @@
   <artifactId>bval-embedded</artifactId>
   <name>TomEE :: TCK :: Bean Validation Embedded</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.bval.embedded</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>${project.groupId}</groupId>

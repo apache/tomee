@@ -27,6 +27,7 @@
     <name>TomEE :: TCK :: Jakarta Data</name>
 
     <properties>
+        <tomee.build.name>${project.groupId}.data.standalone</tomee.build.name>
         <jakarta.data-tck.version>1.0.1</jakarta.data-tck.version>
         <!--
             Must match the Arquillian version the Jakarta Data TCK 1.0.1 was built against.

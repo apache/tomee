@@ -27,6 +27,10 @@
   <artifactId>commons-dbcp2-shade</artifactId>
   <name>TomEE :: Deps :: Apache Commons DBCP2 shade</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.commons.dbcp2.shade</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.apache.commons</groupId>

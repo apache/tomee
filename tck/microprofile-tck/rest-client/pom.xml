@@ -29,6 +29,7 @@
   <name>TomEE :: TCK :: MicroProfile Rest Client TCK</name>
 
   <properties>
+    <tomee.build.name>${project.groupId}.microprofile.rest.client.tck</tomee.build.name>
     <wiremock.version>3.13.1</wiremock.version>
   </properties>
 

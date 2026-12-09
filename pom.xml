@@ -94,7 +94,9 @@
     <arguments />
     <tomee.version>${project.version}</tomee.version>
 
-    <!-- for the default name of the module. Needs to be overridden -->
+    <!-- for the default name of the module, used as Automatic-Module-Name. Needs to be overridden:
+         maven-jar-plugin rejects names that are not valid Java module names, such as an artifactId with dashes.
+         It must be a static value, maven-bundle-plugin reads the jar plugin configuration from the model. -->
     <tomee.build.name>${project.groupId}.${project.artifactId}</tomee.build.name>
 
     <!-- To easily change the javaee api version -->
@@ -555,34 +557,13 @@
         </configuration>
       </plugin>
       <plugin>
-        <!-- maven-jar-plugin rejects invalid module names, and the default tomee.build.name contains the artifactId -->
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>build-helper-maven-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>automatic-module-name</id>
-            <phase>validate</phase>
-            <goals>
-              <goal>regex-property</goal>
-            </goals>
-            <configuration>
-              <name>tomee.automatic.module.name</name>
-              <value>${tomee.build.name}</value>
-              <regex>-</regex>
-              <replacement>.</replacement>
-              <failIfNoMatch>false</failIfNoMatch>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
         <configuration>
           <archive combine.children="append">
             <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
             <manifestEntries>
-              <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
+              <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
             </manifestEntries>
           </archive>
         </configuration>

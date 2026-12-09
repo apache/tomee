@@ -64,6 +64,7 @@ Licensed to the Apache Software Foundation (ASF) under one or more
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.jarstxt.maven.plugin</tomee.build.name>
     <maven-plugin.prefix>jarstxt</maven-plugin.prefix>
   </properties>
 </project>

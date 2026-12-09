@@ -27,6 +27,10 @@
   <artifactId>arquillian-tomee-webprofile-tests</artifactId>
   <name>TomEE :: Arquillian Adaptors Parent :: Tests :: Web Profile</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.arquillian.tomee.webprofile.tests</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <artifactId>commons-lang3</artifactId>

@@ -27,6 +27,10 @@
 
     <name>TomEE :: TCK :: MicroProfile Telemetry Tracing TCK</name>
 
+    <properties>
+        <tomee.build.name>${project.groupId}.microprofile.telemetry.tracing.tck</tomee.build.name>
+    </properties>
+
     <build>
         <plugins>
             <plugin>

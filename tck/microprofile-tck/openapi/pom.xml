@@ -28,6 +28,10 @@
   <artifactId>microprofile-openapi-tck</artifactId>
   <name>TomEE :: TCK :: MicroProfile Open API TCK</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.openapi.tck</tomee.build.name>
+  </properties>
+
   <build>
     <testResources>
       <testResource>

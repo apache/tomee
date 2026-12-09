@@ -30,6 +30,10 @@
   <packaging>jar</packaging>
   <name>TomEE :: iTests :: Server Version</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.server.version</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

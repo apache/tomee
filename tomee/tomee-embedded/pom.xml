@@ -33,6 +33,10 @@
   <name>TomEE :: TomEE :: TomEE Embedded</name>
   <version>11.0.0-SNAPSHOT</version>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.embedded</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>
@@ -53,7 +57,7 @@
               -->
             </manifest>
             <manifestEntries>
-              <Automatic-Module-Name>${tomee.automatic.module.name}</Automatic-Module-Name>
+              <Automatic-Module-Name>${tomee.build.name}</Automatic-Module-Name>
             </manifestEntries>
           </archive>
         </configuration>
