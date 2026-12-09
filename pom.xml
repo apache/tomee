@@ -360,6 +360,16 @@
               <directoryMode>493</directoryMode> <!-- 0755 -->
             </archiverConfig>
           </configuration>
+          <executions>
+            <execution>
+              <!-- the source-release archive of the Apache parent (apache-release profile) keeps the modes
+                   of the Git checkout, so scripts stay executable; reproducible with umask 022 like the jars -->
+              <id>source-release-assembly</id>
+              <configuration>
+                <archiverConfig combine.self="override" />
+              </configuration>
+            </execution>
+          </executions>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
