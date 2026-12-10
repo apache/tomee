@@ -43,6 +43,7 @@ public abstract class CUTask<T> extends ManagedTaskListenerTask implements Compa
 
     protected final ContextServiceImpl contextService;
     private final ContextServiceImpl.Snapshot snapshot;
+    private final ContainerListener[] containerListeners;
     private final Object[] containerListenerStates;
 
     public CUTask(final Object task, final ContextServiceImpl contextService) {
@@ -62,13 +63,11 @@ public abstract class CUTask<T> extends ManagedTaskListenerTask implements Compa
         super(task);
         this.contextService = contextService;
         this.snapshot = snapshot;
-        if (CONTAINER_LISTENERS.length > 0) {
-            containerListenerStates = new Object[CONTAINER_LISTENERS.length];
-            for (int i = 0; i < CONTAINER_LISTENERS.length; i++) {
-                containerListenerStates[i] = CONTAINER_LISTENERS[i].onCreation();
-            }
-        } else {
-            containerListenerStates = null;
+        // server services can register listeners after this task was created
+        containerListeners = CONTAINER_LISTENERS;
+        containerListenerStates = new Object[containerListeners.length];
+        for (int i = 0; i < containerListeners.length; i++) {
+            containerListenerStates[i] = containerListeners[i].onCreation();
         }
     }
 
@@ -77,10 +76,8 @@ public abstract class CUTask<T> extends ManagedTaskListenerTask implements Compa
         // once, and may run it on several threads at the same time
         final Context invocationContext = new Context();
 
-        // read once: the array is replaced when a listener is registered, and the teardown below
-        // walks the listeners that were started
-        final ContainerListener[] listeners = CONTAINER_LISTENERS;
-        final Object[] oldStates = listeners.length > 0 ? new Object[listeners.length] : null;
+        final ContainerListener[] listeners = containerListeners;
+        final Object[] oldStates = new Object[listeners.length];
         int started = 0;
 
         ContextServiceImpl.State state = null;
