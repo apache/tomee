@@ -17,6 +17,12 @@
 package org.apache.openejb.persistence;
 
 import jakarta.persistence.spi.ClassTransformer;
+import jakarta.persistence.spi.PersistenceUnitInfo;
+import org.apache.openejb.OpenEJBRuntimeException;
+import org.apache.openejb.assembler.classic.EntityManagerFactoryCallable;
+import org.apache.openejb.assembler.classic.ReloadableEntityManagerFactory;
+import org.apache.openjpa.persistence.OpenJPAEntityManagerFactory;
+import org.apache.openjpa.persistence.PersistenceProviderImpl;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -29,11 +35,15 @@ import java.net.URLClassLoader;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -72,6 +82,31 @@ public class PersistenceClassFileTransformerTest {
     public void closeLoaders() throws IOException {
         persistenceUnitLoader.close();
         otherLoader.close();
+    }
+
+    @Test
+    public void failedEagerFactoryCreationRemovesRegisteredTransformer() {
+        final CapturingClassLoaderHandler handler = new CapturingClassLoaderHandler();
+        final PersistenceUnitInfoImpl unitInfo = new PersistenceUnitInfoImpl(handler);
+        unitInfo.setId("failed-unit");
+        unitInfo.setClassLoader(persistenceUnitLoader);
+        unitInfo.setProperties(new Properties());
+        unitInfo.setPersistenceProviderClassName(FailingProvider.class.getName());
+        final EntityManagerFactoryCallable callable = new EntityManagerFactoryCallable(
+                unitInfo.getPersistenceProviderClassName(), unitInfo, persistenceUnitLoader, Map.of(), false);
+
+        final OpenEJBRuntimeException failure = assertThrows(OpenEJBRuntimeException.class,
+                () -> new ReloadableEntityManagerFactory(persistenceUnitLoader, callable, unitInfo));
+        assertEquals("failed after registration", failure.getCause().getMessage());
+        assertNull(handler.getTransformer());
+    }
+
+    public static class FailingProvider extends PersistenceProviderImpl {
+        @Override
+        public OpenJPAEntityManagerFactory createContainerEntityManagerFactory(final PersistenceUnitInfo info, final Map properties) {
+            info.addTransformer((loader, name, type, domain, bytes) -> null);
+            throw new IllegalStateException("failed after registration");
+        }
     }
 
     @Test
@@ -128,18 +163,22 @@ public class PersistenceClassFileTransformerTest {
     }
 
     private static class CapturingClassLoaderHandler implements PersistenceClassLoaderHandler {
+        private String registeredUnitId;
         private ClassFileTransformer transformer;
         private ClassLoader classLoader;
 
         @Override
         public void addTransformer(final String unitId, final ClassLoader classLoader, final ClassFileTransformer classFileTransformer) {
+            registeredUnitId = unitId;
             this.classLoader = classLoader;
             this.transformer = classFileTransformer;
         }
 
         @Override
         public void destroy(final String unitId) {
-            // no-op
+            assertEquals(registeredUnitId, unitId);
+            transformer = null;
+            classLoader = null;
         }
 
         @Override
