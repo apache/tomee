@@ -136,8 +136,8 @@ public abstract class CdiResourceProvider implements ResourceProvider {
     }
 
     /**
-     * @return {@code true} when the resource is a CDI bean whose invocations the CDI Bean Validation interceptor
-     * validates, then the JAX-RS validation interceptors have nothing left to do
+     * @return {@code true} when CDI validates method parameters and return values.
+     * Resource fields and properties are validated separately by JAX-RS.
      */
     public boolean isValidatedByCdi() {
         return validatedByCdi;

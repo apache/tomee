@@ -17,9 +17,12 @@
 package org.apache.openejb.arquillian.tests.jaxrs.bval;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
@@ -48,7 +51,7 @@ public class BValNormalScopedResourceTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValNormalScopedResourceTest.war")
-            .addClasses(ValidAppScopedResource.class, InvalidAppScopedResource.class)
+            .addClasses(ValidAppScopedResource.class, InvalidAppScopedResource.class, MixedResource.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"all\" />"), "beans.xml");
     }
 
@@ -64,8 +67,29 @@ public class BValNormalScopedResourceTest {
         assertEquals(400, target().path("invalid").request().get().getStatus());
     }
 
+    @Test
+    public void validateResourceFieldsAlongsideCdiMethodParameters() {
+        final WebTarget mixed = target().path("mixed");
+        assertEquals("ok", mixed.queryParam("q", "ok").queryParam("value", "abc").request().get(String.class));
+        assertEquals(400, mixed.queryParam("value", "abc").request().get().getStatus());
+        assertEquals(400, mixed.queryParam("q", "ok").queryParam("value", "long").request().get().getStatus());
+    }
+
     private WebTarget target() {
         return ClientBuilder.newClient().target(base.toExternalForm());
+    }
+
+    @Path("mixed")
+    @RequestScoped
+    public static class MixedResource {
+        @QueryParam("q")
+        @NotNull
+        private String query;
+
+        @GET
+        public String get(@QueryParam("value") @Size(max = 3) final String value) {
+            return query;
+        }
     }
 
     @Path("valid")

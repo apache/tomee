@@ -388,9 +388,7 @@ public class CxfRsHttpListener implements RsHttpListener {
             if (application != null) {
                 factory.setApplication(application);
             }
-            if (invoker != null) {
-                factory.setInvoker(invoker);
-            }
+            factory.setInvoker(invoker != null ? invoker : new PojoInvoker());
             if (serviceBean != null) {
                 factory.setServiceBean(serviceBean);
             } else {
@@ -1123,7 +1121,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                                   final WebBeansContext ctx, final Application application) {
         CxfUtil.configureEndpoint(factory, serviceConfiguration, CXF_JAXRS_PREFIX);
 
-        // activate bval, the interceptors skip the resources the CDI validation interceptor validates (see isValidatedByCdi)
+        // CDI can take care of executable validation, but the resource instance still needs validation.
         boolean bvalActive = Boolean.parseBoolean(
                 SystemInstance.get().getProperty("openejb.cxf.rs.bval.active",
                         serviceConfiguration.getProperties().getProperty(CXF_JAXRS_PREFIX + "bval.active", "true")));
@@ -1162,16 +1160,19 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (isValidatedByCdi(message)) {
+                    if (isEjbResource(message)) { // the EJB proxy does not carry the state of the bean
+                        super.handleValidation(message, resourceInstance, method, arguments);
                         return;
                     }
 
-                    // "Validation Phases" of Jakarta RESTful Web Services: the resource instance (its fields and
-                    // properties) is validated before the resource method parameters, both answer 400
-                    if (!isEjbResource(message)) { // the EJB proxy does not carry the state of the bean
+                    // CXF injects fields in JAXRSInvoker, after PRE_INVOKE. Jakarta REST 4.0 section 7.6 orders
+                    // resource validation after injection and before method parameter validation.
+                    message.getExchange().put(PojoInvoker.RequestValidation.class, () -> {
                         provider.validateBean(contextualInstance(resourceInstance));
-                    }
-                    super.handleValidation(message, resourceInstance, method, arguments);
+                        if (!isValidatedByCdi(message)) {
+                            super.handleValidation(message, resourceInstance, method, arguments);
+                        }
+                    });
                 }
             };
             in.setProvider(provider);
@@ -1186,15 +1187,34 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (isValidatedByCdi(message)) {
+                    if (arguments.size() != 1) {
                         return;
                     }
 
+                    final boolean validatedByCdi = isValidatedByCdi(message);
+                    final Response response = arguments.get(0) instanceof Response result && Response.class.isAssignableFrom(method.getReturnType())
+                            ? result : null;
+                    if (validatedByCdi && response == null) {
+                        return;
+                    }
                     final MethodDescriptor constraintsForMethod = validator.getConstraintsForClass(resourceInstance.getClass())
                             .getConstraintsForMethod(method.getName(), method.getParameterTypes());
 
-                    if (constraintsForMethod != null && constraintsForMethod.hasConstrainedReturnValue()) {
+                    if (constraintsForMethod == null || !constraintsForMethod.hasConstrainedReturnValue()) {
+                        return;
+                    }
+
+                    // CXF unwraps Response before executable validation. The method's declared
+                    // return type applies to the wrapper, while @Valid also cascades to its entity.
+                    if (response == null) {
                         super.handleValidation(message, resourceInstance, method, arguments);
+                        return;
+                    }
+                    if (!validatedByCdi) {
+                        provider.validateReturnValue(resourceInstance, method, response);
+                    }
+                    if (constraintsForMethod.getReturnValueDescriptor().isCascaded() && response.hasEntity()) {
+                        provider.validateReturnValue(response.getEntity());
                     }
                 }
             };

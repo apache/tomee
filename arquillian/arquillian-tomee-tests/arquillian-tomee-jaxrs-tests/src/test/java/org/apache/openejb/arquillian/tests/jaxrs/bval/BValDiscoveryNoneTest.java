@@ -16,15 +16,18 @@
  */
 package org.apache.openejb.arquillian.tests.jaxrs.bval;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
@@ -50,7 +53,7 @@ public class BValDiscoveryNoneTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValDiscoveryNoneTest.war")
-            .addClasses(ValidatedResource.class, ValidatedPropertyResource.class)
+            .addClasses(ValidatedResource.class, ValidatedPropertyResource.class, QueryResource.class, Payload.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"none\" />"), "beans.xml");
     }
 
@@ -77,6 +80,26 @@ public class BValDiscoveryNoneTest {
         assertEquals(400, target().path("property").request().get().getStatus());
     }
 
+    @Test
+    public void validateQueryFieldAfterInjection() {
+        assertEquals("ok", target().path("query").queryParam("q", "ok").request().get(String.class));
+        assertEquals(400, target().path("query").request().get().getStatus());
+    }
+
+    @Test
+    public void validateResponseReturnValue() {
+        final WebTarget response = target().path("validated/response");
+        assertEquals(200, response.request().get().getStatus());
+        assertEquals(500, response.queryParam("missing", true).request().get().getStatus());
+    }
+
+    @Test
+    public void cascadeValidationToResponseEntity() {
+        final WebTarget entity = target().path("validated/entity");
+        assertEquals(200, entity.queryParam("name", "ok").request().get().getStatus());
+        assertEquals(500, entity.request().get().getStatus());
+    }
+
     private WebTarget target() {
         return ClientBuilder.newClient().target(base.toExternalForm());
     }
@@ -94,6 +117,40 @@ public class BValDiscoveryNoneTest {
         @Size(max = 3)
         public String returned(final String value) {
             return value;
+        }
+
+        @GET
+        @Path("response")
+        @NotNull
+        public Response response(@QueryParam("missing") final boolean missing) {
+            // Only the Response is constrained. Its invalid payload must not be validated without @Valid.
+            return missing ? null : Response.ok(new Payload(), MediaType.APPLICATION_JSON_TYPE).build();
+        }
+
+        @GET
+        @Path("entity")
+        @Valid
+        public Response entity(@QueryParam("name") final String name) {
+            final Payload payload = new Payload();
+            payload.name = name;
+            return Response.ok(payload, MediaType.APPLICATION_JSON_TYPE).build();
+        }
+    }
+
+    public static class Payload {
+        @NotNull
+        public String name;
+    }
+
+    @Path("query")
+    public static class QueryResource {
+        @QueryParam("q")
+        @NotNull
+        private String query;
+
+        @GET
+        public String get() {
+            return query;
         }
     }
 
