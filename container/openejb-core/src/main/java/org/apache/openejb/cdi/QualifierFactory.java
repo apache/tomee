@@ -17,7 +17,6 @@
 package org.apache.openejb.cdi;
 
 import jakarta.enterprise.inject.spi.AfterBeanDiscovery;
-import jakarta.enterprise.util.Nonbinding;
 import jakarta.inject.Qualifier;
 
 import java.lang.annotation.Annotation;
@@ -37,9 +36,8 @@ import java.util.Set;
  * synthetic beans registered in {@link AfterBeanDiscovery}.
  *
  * <p>A qualifier is only accepted when it is a loadable annotation type annotated with
- * {@code @Qualifier} whose members all have a default value and are {@code @Nonbinding}:
- * the instance created for it can only carry the default member values, so a binding
- * member could never be matched reliably. The instances honour the
+ * {@code @Qualifier} whose members all have a default value. These defaults are used
+ * for CDI resolution, including for binding members. The instances honour the
  * {@link Annotation#equals(Object)} and {@link Annotation#hashCode()} contracts.
  */
 public class QualifierFactory {
@@ -87,11 +85,6 @@ public class QualifierFactory {
                 if (member.getDefaultValue() == null) {
                     afterBeanDiscovery.addDefinitionError(new IllegalArgumentException("Qualifier " + qualifierName
                             + " for " + owner + " must not declare members without defaults"));
-                    return null;
-                }
-                if (!member.isAnnotationPresent(Nonbinding.class)) {
-                    afterBeanDiscovery.addDefinitionError(new IllegalArgumentException("Qualifier " + qualifierName
-                            + " for " + owner + " must use @Nonbinding on member " + member.getName()));
                     return null;
                 }
             }

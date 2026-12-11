@@ -16,6 +16,9 @@
  */
 package org.apache.openejb.cdi.persistence;
 
+import jakarta.enterprise.concurrent.ManagedExecutorDefinition;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
@@ -25,6 +28,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.PersistenceUnit;
+import jakarta.persistence.metamodel.Metamodel;
 import org.apache.openejb.jee.jpa.unit.Persistence;
 import org.apache.openejb.testing.ApplicationComposers;
 import org.apache.openejb.testing.Configuration;
@@ -53,9 +57,22 @@ public class PersistenceCDIExtensionDeploymentTest {
     @Test
     public void applicationProducersWin() throws Exception {
         final App app = new App(null, null, null, ProducingBean.class);
+        // The producers swap the two units' qualifiers. Only the second unit manages Person.
+        final org.apache.openejb.jee.jpa.unit.PersistenceUnit other = new org.apache.openejb.jee.jpa.unit.PersistenceUnit("pcdi-other");
+        other.setJtaDataSource("pcdiDeployment");
+        other.setExcludeUnlistedClasses(true);
+        other.getQualifier().add(PersistenceCDIExtensionTest.UnitA.class.getName());
+        other.addClass(PersistenceCDIExtensionTest.Person.class);
+        app.persistence().getPersistenceUnit().add(other);
         new ApplicationComposers(App.class).evaluate(app, () -> {
             assertProducedBy(app.beanManager, EntityManager.class, ProducingBean.class);
             assertProducedBy(app.beanManager, EntityManagerFactory.class, ProducingBean.class);
+            final Instance<Object> beans = app.beanManager.createInstance();
+            final EntityManagerFactory factory = beans.select(EntityManagerFactory.class).get();
+            final Metamodel metamodel = beans.select(Metamodel.class).get();
+            assertEquals(1, factory.getMetamodel().getEntities().size());
+            assertEquals(factory.getMetamodel().getEntities(), metamodel.getEntities());
+            assertTrue(beans.select(Metamodel.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE).get().getEntities().isEmpty());
         });
     }
 
@@ -75,8 +92,18 @@ public class PersistenceCDIExtensionDeploymentTest {
     }
 
     @Test
-    public void bindingQualifierMemberIsADefinitionError() {
-        assertDeploymentFails(new App(BindingMember.class.getName(), null, null), "must use @Nonbinding on member value");
+    public void bindingQualifierUsesItsDefaultValue() throws Exception {
+        final App app = new App(BindingMember.class.getName(), null, null, QualifiedClient.class);
+        new ApplicationComposers(App.class).evaluate(app, () -> {
+            final QualifiedClient client = app.beanManager.createInstance().select(QualifiedClient.class).get();
+            assertTrue(client.factory.isOpen());
+            assertTrue(client.other.isUnsatisfied());
+        });
+    }
+
+    @Test
+    public void concurrencyStillRequiresNonbindingMembers() {
+        assertDeploymentFails(new App(null, null, null, InvalidExecutor.class), "must use @Nonbinding on member value");
     }
 
     @Test
@@ -129,9 +156,7 @@ public class PersistenceCDIExtensionDeploymentTest {
     }
 
     public static class App {
-        private final String qualifier;
-        private final String scope;
-        private final String activation;
+        private final Persistence persistence;
         private final Class<?>[] classes;
 
         @Inject
@@ -142,19 +167,7 @@ public class PersistenceCDIExtensionDeploymentTest {
         }
 
         public App(final String qualifier, final String scope, final String activation, final Class<?>... classes) {
-            this.qualifier = qualifier;
-            this.scope = scope;
-            this.activation = activation;
             this.classes = classes.length == 0 ? new Class<?>[]{Empty.class} : classes;
-        }
-
-        @Module
-        public Class<?>[] app() {
-            return classes;
-        }
-
-        @Module
-        public Persistence persistence() {
             final org.apache.openejb.jee.jpa.unit.PersistenceUnit unit = new org.apache.openejb.jee.jpa.unit.PersistenceUnit("pcdi-deployment");
             unit.setJtaDataSource("pcdiDeployment");
             unit.setExcludeUnlistedClasses(true);
@@ -165,8 +178,17 @@ public class PersistenceCDIExtensionDeploymentTest {
             if (activation != null) {
                 unit.setProperty(PersistenceCDIExtension.ACTIVATION_PROPERTY, activation);
             }
-            final Persistence persistence = new Persistence(unit);
+            persistence = new Persistence(unit);
             persistence.setVersion("3.2");
+        }
+
+        @Module
+        public Class<?>[] app() {
+            return classes;
+        }
+
+        @Module
+        public Persistence persistence() {
             return persistence;
         }
 
@@ -183,14 +205,34 @@ public class PersistenceCDIExtensionDeploymentTest {
     public static class Empty {
     }
 
+    @ApplicationScoped
+    @ManagedExecutorDefinition(name = "java:comp/env/concurrent/InvalidExecutor", qualifiers = BindingMember.class)
+    public static class InvalidExecutor {
+    }
+
+    public static class QualifiedClient {
+        @Inject
+        @BindingMember
+        private EntityManagerFactory factory;
+
+        @Inject
+        @BindingMember("other")
+        private Instance<EntityManagerFactory> other;
+    }
+
     public static class ProducingBean {
         @Produces
-        @PersistenceContext
+        @PersistenceContext(unitName = "pcdi-other")
         private EntityManager entityManager;
 
         @Produces
-        @PersistenceUnit
+        @PersistenceUnit(unitName = "pcdi-other")
         private EntityManagerFactory entityManagerFactory;
+
+        @Produces
+        @PersistenceCDIExtensionTest.UnitA
+        @PersistenceUnit(unitName = "pcdi-deployment")
+        private EntityManagerFactory qualifiedFactory;
     }
 
     @Retention(RetentionPolicy.RUNTIME)

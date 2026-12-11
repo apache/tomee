@@ -27,6 +27,7 @@ import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.Extension;
 import jakarta.enterprise.inject.spi.PassivationCapable;
+import jakarta.enterprise.inject.spi.configurator.BeanConfigurator;
 import jakarta.interceptor.Interceptor;
 import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
@@ -76,8 +77,8 @@ import java.util.function.Function;
  *       {@link SchemaManager} and {@link Metamodel} beans obtained from the factory's getters.</li>
  * </ul>
  * All of them carry the {@code <qualifier>} elements of the unit, or {@code @Default} when the unit
- * declares none. The beans delegate to the factory TomEE created and bound for the unit, so they
- * work with any persistence provider.
+ * declares none. The utility beans use the application's matching factory bean when present,
+ * otherwise the factory TomEE created and bound for the unit.
  *
  * <p>Deviations, all to stay compatible with existing applications:
  * <ul>
@@ -352,6 +353,7 @@ public class PersistenceCDIExtension implements Extension {
         private final AfterBeanDiscovery afterBeanDiscovery;
         private final BeanManager beanManager;
         private final UnitResources resources;
+        private final boolean registerFactory;
 
         private UnitBeans(final PersistenceUnitInfo unitInfo, final Set<Annotation> qualifiers,
                           final AfterBeanDiscovery afterBeanDiscovery, final BeanManager beanManager) {
@@ -360,6 +362,7 @@ public class PersistenceCDIExtension implements Extension {
             this.afterBeanDiscovery = afterBeanDiscovery;
             this.beanManager = beanManager;
             this.resources = new UnitResources(unitInfo.id, unitInfo.name);
+            this.registerFactory = isFree(EntityManagerFactory.class);
 
             final Set<Annotation> all = new LinkedHashSet<>(qualifiers);
             all.add(Any.Literal.INSTANCE);
@@ -368,7 +371,7 @@ public class PersistenceCDIExtension implements Extension {
 
         private void register(final Class<? extends Annotation> entityManagerScope, final String beanName) {
             final UnitResources unit = resources;
-            if (isFree(EntityManagerFactory.class)) {
+            if (registerFactory) {
                 afterBeanDiscovery.addBean()
                         .id(id(EntityManagerFactory.class))
                         .beanClass(EntityManagerFactory.class)
@@ -405,15 +408,20 @@ public class PersistenceCDIExtension implements Extension {
             if (!isFree(type)) {
                 return;
             }
-            // resolved through the factory on each creation, so a reloaded factory is honoured by new instances
-            final UnitResources unit = resources;
-            afterBeanDiscovery.addBean()
+            final BeanConfigurator<Object> accessor = afterBeanDiscovery.addBean()
                     .id(id(type))
                     .beanClass(type)
                     .types(Object.class, type)
                     .qualifiers(beanQualifiers)
-                    .scope(Dependent.class)
-                    .createWith(creationalContext -> getter.apply(unit.entityManagerFactory()));
+                    .scope(Dependent.class);
+            if (registerFactory) {
+                // Keep the unit identity even when several units have the same qualifiers.
+                final UnitResources unit = resources;
+                accessor.createWith(context -> getter.apply(unit.entityManagerFactory()));
+            } else {
+                // OpenWebBeans supplies an Instance with the accessor bean's qualifiers.
+                accessor.produceWith(beans -> getter.apply(beans.select(EntityManagerFactory.class).get()));
+            }
         }
 
         /**

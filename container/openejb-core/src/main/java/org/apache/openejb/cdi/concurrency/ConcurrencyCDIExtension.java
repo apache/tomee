@@ -23,6 +23,7 @@ import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.spi.AfterBeanDiscovery;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.Extension;
+import jakarta.enterprise.util.Nonbinding;
 import org.apache.openejb.AppContext;
 import org.apache.openejb.assembler.classic.OpenEjbConfiguration;
 import org.apache.openejb.assembler.classic.ResourceInfo;
@@ -36,6 +37,7 @@ import org.apache.webbeans.config.WebBeansContext;
 import javax.naming.InitialContext;
 import javax.naming.NamingException;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -156,7 +158,16 @@ public class ConcurrencyCDIExtension implements Extension {
 
         final Set<Annotation> qualifiers = new LinkedHashSet<>();
         qualifiers.add(Any.Literal.INSTANCE);
-        qualifiers.addAll(created);
+        for (final Annotation qualifier : created) {
+            for (final Method member : qualifier.annotationType().getDeclaredMethods()) {
+                if (!member.isAnnotationPresent(Nonbinding.class)) {
+                    afterBeanDiscovery.addDefinitionError(new IllegalArgumentException("Qualifier " + qualifier.annotationType().getName()
+                            + " for " + resourceKind.type.getName() + " must use @Nonbinding on member " + member.getName()));
+                    return null;
+                }
+            }
+            qualifiers.add(qualifier);
+        }
         return qualifiers;
     }
 
