@@ -41,6 +41,17 @@ public interface RsHttpListener extends HttpListener {
     void undeploy();
 
     /**
+     * Called before {@link #deployApplication} when web.xml declares the servlet of the application, the servlet
+     * itself is not deployed since the application is served by the listener.
+     *
+     * @param servletName      the declared servlet name
+     * @param initParameters   the declared init parameters of the servlet
+     */
+    default void setServletConfiguration(final String servletName, final Map<String, String> initParameters) {
+        // no-op
+    }
+
+    /**
      * @param containerResources resource classes the container deploys along with the application, outside of its name bindings
      */
     void deployApplication(Application application, Collection<Class<?>> containerResources, String prefix, String webContext, Collection<Object> additionalProviders, Map<String, EJBRestServiceInfo> restEjbs, ClassLoader classLoader, Collection<Injection> injections, Context context, WebBeansContext owbCtx, ServiceConfiguration serviceConfiguration);

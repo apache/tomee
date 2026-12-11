@@ -30,6 +30,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.net.URL;
@@ -100,6 +101,13 @@ public class AutoBValTest {
                 ClientBuilder.newClient().target(base.toExternalForm()).path("test/simpleResponse").request().get().getStatus());
     }
 
+    @Test
+    public void cascadeValidationToResponseEntityWithCdi() {
+        final WebTarget entity = ClientBuilder.newClient().target(base.toExternalForm()).path("test/entity");
+        assertEquals(200, entity.queryParam("name", "ok").request().get().getStatus());
+        assertEquals(500, entity.request().get().getStatus());
+    }
+
     @Path("test")
     public static class ValidateMe {
         @POST
@@ -123,6 +131,15 @@ public class AutoBValTest {
         @Path("simpleResponse")
         public Response serviceResponse() {
             return Response.ok().build();
+        }
+
+        @GET
+        @Path("entity")
+        @Valid
+        public Response entity(@QueryParam("name") final String name) {
+            final Payload payload = new Payload();
+            payload.setName(name);
+            return Response.ok(payload, MediaType.APPLICATION_JSON_TYPE).build();
         }
     }
 
