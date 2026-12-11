@@ -38,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.IllegalClassFormatException;
+import java.lang.ref.WeakReference;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -359,6 +360,12 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
         }
     }
 
+    public void removeTransformers() {
+        if (persistenceClassLoaderHandler != null && id != null) {
+            persistenceClassLoaderHandler.destroy(id);
+        }
+    }
+
     public ClassLoader getNewTempClassLoader() {
         if (persistenceClassLoaderHandler != null) {
             return persistenceClassLoaderHandler.getNewTempClassLoader(classLoader);
@@ -378,7 +385,8 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
 
     public static class PersistenceClassFileTransformer implements ClassFileTransformer {
         private final ClassTransformer classTransformer;
-        private final ClassLoader persistenceUnitClassLoader;
+        // A JVM-wide transformer can outlive the persistence unit, e.g. during agent bootstrap.
+        private final WeakReference<ClassLoader> persistenceUnitClassLoader;
 
         public PersistenceClassFileTransformer(final ClassTransformer classTransformer) {
             this(classTransformer, null);
@@ -392,7 +400,7 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
          */
         public PersistenceClassFileTransformer(final ClassTransformer classTransformer, final ClassLoader persistenceUnitClassLoader) {
             this.classTransformer = classTransformer;
-            this.persistenceUnitClassLoader = persistenceUnitClassLoader;
+            this.persistenceUnitClassLoader = new WeakReference<>(persistenceUnitClassLoader);
         }
 
         public byte[] transform(final ClassLoader classLoader, final String className, final Class<?> classBeingRedefined,
@@ -420,7 +428,7 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
         // a persistence unit sharing the container class loader (embedded container, tests) also loads the server
         // classes, keep skipping them by package there
         private boolean isPersistenceUnitClass(final ClassLoader classLoader) {
-            return classLoader != null && classLoader == persistenceUnitClassLoader
+            return classLoader != null && classLoader == persistenceUnitClassLoader.get()
                 && classLoader != PersistenceClassFileTransformer.class.getClassLoader();
         }
     }

@@ -106,7 +106,17 @@ public class ReloadableEntityManagerFactory implements EntityManagerFactory, Ser
         logCriteriaJpqlLevel = logCriteriaQueryJpqlLevel(properties);
 
         if (!callable.getUnitInfo().isLazilyInitialized()) {
-            createDelegate();
+            try {
+                createDelegate();
+            } catch (final RuntimeException | Error failure) {
+                // The factory has not been bound in JNDI yet, so undeploy cannot find it to remove its transformers.
+                try {
+                    unitInfo.removeTransformers();
+                } catch (final RuntimeException cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw failure;
+            }
         }
     }
 
