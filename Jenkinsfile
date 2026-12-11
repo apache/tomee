@@ -63,12 +63,15 @@ pipeline {
                 }
 
                 // builds twice and compares the artifacts of the second build with the installed ones of the first,
-                // with apache-release for the source-release archive and the sources and javadoc jars
+                // with apache-release for the source-release archive and the sources and javadoc jars.
+                // The local repository lives outside the checkout (Jenkins' @tmp directory of the workspace): the
+                // source-release archive packs the whole source tree, so a repository inside it would end up in the
+                // archive and grow between the two builds
                 stage('Reproducible build') {
                     agent { label 'ubuntu' }
                     steps {
-                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn clean install -DskipTests -Pno-examples,apache-release -Dgpg.skip'
-                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn clean verify artifact:compare -Dcompare.fail=true -DskipTests -Pno-examples,apache-release -Dgpg.skip'
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE@tmp/.repository" mvn clean install -DskipTests -Pno-examples,apache-release -Dgpg.skip'
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE@tmp/.repository" mvn clean verify artifact:compare -Dcompare.fail=true -DskipTests -Pno-examples,apache-release -Dgpg.skip'
                     }
                 }
 
