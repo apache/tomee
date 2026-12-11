@@ -85,7 +85,12 @@
 
         <!-- wars and pom -->
         <exclude>*:war</exclude>
-        <exclude>*:pom</exclude>
+        <!--
+        with useTransitiveFiltering a *:*:pom exclude would match the pom packaged project itself in the dependency trail,
+        so only the pom dependencies are excluded here and their dependencies are added by the next dependencySet
+        -->
+        <exclude>org.apache.tomee.bom:*</exclude>
+        <exclude>io.smallrye:smallrye-open-api</exclude>
         <exclude>org.apache.geronimo.specs:geronimo-javamail_1.5_spec</exclude>
         <exclude>org.apache.geronimo.javamail:geronimo-javamail_1.5_mail</exclude>
         <exclude>org.apache.geronimo.specs:geronimo-javamail_1.4_spec</exclude>
@@ -130,11 +135,24 @@
         <exclude>jakarta.ws.rs:*</exclude>
       </excludes>
     </dependencySet>
+    <dependencySet> <!-- the dependencies of the pom dependencies excluded above -->
+      <outputDirectory>lib</outputDirectory>
+      <scope>runtime</scope>
+      <useTransitiveDependencies>true</useTransitiveDependencies>
+      <useTransitiveFiltering>false</useTransitiveFiltering>
+      <includes>
+        <include>org.glassfish.jaxb:*:jar</include>
+        <include>com.sun.istack:*:jar</include>
+        <include>org.eclipse.angus:angus-activation:jar</include>
+        <include>io.smallrye:smallrye-open-api-*:jar</include>
+        <include>io.smallrye:jandex:jar</include>
+      </includes>
+    </dependencySet>
     <dependencySet>
       <outputDirectory>WEB-INF/lib</outputDirectory>
       <scope>runtime</scope>
       <useTransitiveDependencies>true</useTransitiveDependencies>
-      <useTransitiveFiltering>true</useTransitiveFiltering>
+      <useTransitiveFiltering>false</useTransitiveFiltering>
       <includes>
         <include>org.apache.tomee:tomee-loader</include>
         <include>org.tomitribe.swizzle:swizzle</include>

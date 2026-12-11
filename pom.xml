@@ -94,7 +94,9 @@
     <arguments />
     <tomee.version>${project.version}</tomee.version>
 
-    <!-- for the default name of the module. Needs to be overridden -->
+    <!-- for the default name of the module, used as Automatic-Module-Name. Needs to be overridden:
+         maven-jar-plugin rejects names that are not valid Java module names, such as an artifactId with dashes.
+         It must be a static value, maven-bundle-plugin reads the jar plugin configuration from the model. -->
     <tomee.build.name>${project.groupId}.${project.artifactId}</tomee.build.name>
 
     <!-- To easily change the javaee api version -->
@@ -107,6 +109,10 @@
     <version.jaxws-api>4.0.0</version.jaxws-api>
 
     <version.tomee-patch-plugin>0.10</version.tomee-patch-plugin>
+
+    <!-- Reproducible builds, see https://maven.apache.org/guides/mini/guide-reproducible-builds.html.
+         maven-release-plugin updates this timestamp on release. -->
+    <project.build.outputTimestamp>2026-12-07T13:25:13Z</project.build.outputTimestamp>
 
     <!-- Project encoding -->
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -314,11 +320,6 @@
           <version>3.0.1</version>
         </plugin>
         <plugin>
-          <groupId>org.apache.maven.plugins</groupId>
-          <artifactId>maven-jar-plugin</artifactId>
-          <version>3.0.2</version>
-        </plugin>
-        <plugin>
           <groupId>org.codehaus.swizzle</groupId>
           <artifactId>dependency-report-plugin</artifactId>
           <version>1.0.2</version>
@@ -351,7 +352,29 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-assembly-plugin</artifactId>
-          <version>2.4.1</version>
+          <configuration>
+            <!-- do not take the file modes from the working tree, they depend on the umask;
+                 executables get an explicit fileMode in the assembly descriptors -->
+            <archiverConfig>
+              <fileMode>420</fileMode> <!-- 0644 -->
+              <directoryMode>493</directoryMode> <!-- 0755 -->
+            </archiverConfig>
+          </configuration>
+          <executions>
+            <execution>
+              <!-- the source-release archive of the Apache parent (apache-release profile) keeps the modes
+                   of the Git checkout, so scripts stay executable; reproducible with umask 022 like the jars -->
+              <id>source-release-assembly</id>
+              <configuration>
+                <archiverConfig combine.self="override" />
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-artifact-plugin</artifactId>
+          <version>3.7.0</version>
         </plugin>
         <plugin>
           <groupId>com.googlecode.jslint4java</groupId>
@@ -791,6 +814,7 @@
                 <!-- local Maven repository of the CI pipeline (Jenkinsfile) -->
                 <exclude>.repository/**</exclude>
                 <exclude>.github/**</exclude>
+                <exclude>.mvn/jvm.config</exclude>
                 <exclude>**/target/**/*</exclude>
                 <exclude>**/js/livereload.js</exclude>
                 <exclude>**/*.ser</exclude>

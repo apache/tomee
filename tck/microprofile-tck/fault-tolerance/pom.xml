@@ -28,6 +28,10 @@
   <artifactId>microprofile-fault-tolerance-tck</artifactId>
   <name>TomEE :: TCK :: MicroProfile Fault Tolerance TCK</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.fault.tolerance.tck</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

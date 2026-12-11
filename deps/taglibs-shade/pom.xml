@@ -28,6 +28,10 @@
   <artifactId>taglibs-shade</artifactId>
   <name>TomEE :: Deps :: Taglibs Shade</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.taglibs.shade</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.apache.taglibs</groupId>
@@ -167,6 +171,69 @@
               <goal>run</goal>
             </goals>
             <phase>package</phase>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!--
+        tomee-patch-plugin rewrites the jars with the current time and in file system order.
+        Rewrite them with sorted entries and project.build.outputTimestamp, so the build is reproducible.
+        -->
+        <groupId>org.codehaus.gmaven</groupId>
+        <artifactId>groovy-maven-plugin</artifactId>
+        <dependencies>
+          <dependency>
+            <groupId>org.codehaus.groovy</groupId>
+            <artifactId>groovy-all</artifactId>
+            <version>${version.groovy}</version>
+          </dependency>
+        </dependencies>
+        <executions>
+          <execution>
+            <id>reproducible-jars</id>
+            <phase>package</phase>
+            <goals>
+              <goal>execute</goal>
+            </goals>
+            <configuration>
+              <source><![CDATA[
+                import java.nio.file.Files
+                import java.nio.file.StandardCopyOption
+                import java.time.Instant
+                import java.time.LocalDateTime
+                import java.time.OffsetDateTime
+                import java.time.ZoneOffset
+                import java.util.zip.ZipEntry
+                import java.util.zip.ZipFile
+                import java.util.zip.ZipOutputStream
+
+                // same lookup as the archivers: a -D override wins, and the value is ISO 8601 or seconds since the epoch
+                def outputTimestamp = session.userProperties['project.build.outputTimestamp'] ?: project.properties['project.build.outputTimestamp']
+                def instant = outputTimestamp ==~ /\d+/ ? Instant.ofEpochSecond(outputTimestamp as long) : OffsetDateTime.parse(outputTimestamp).toInstant()
+                def time = LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
+                def rank = { String name -> name == 'META-INF/' ? 0 : (name == 'META-INF/MANIFEST.MF' ? 1 : 2) }
+                def jars = ([project.artifact] + project.attachedArtifacts)*.file.findAll { it != null && it.name.endsWith('.jar') }
+                jars.each { File jar ->
+                  def tmp = new File(jar.path + '.tmp')
+                  new ZipFile(jar).withCloseable { zip ->
+                    def entries = zip.entries().toList().sort { a, b -> rank(a.name) <=> rank(b.name) ?: a.name <=> b.name }
+                    new ZipOutputStream(new FileOutputStream(tmp)).withCloseable { out ->
+                      entries.each { ZipEntry entry ->
+                        def copy = new ZipEntry(entry.name)
+                        copy.setTimeLocal(time)
+                        out.putNextEntry(copy)
+                        if (!entry.directory) {
+                          zip.getInputStream(entry).withCloseable { out << it }
+                        }
+                        out.closeEntry()
+                      }
+                    }
+                  }
+                  Files.move(tmp.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                  log.info("Rewrote ${jar.name} for reproducible builds")
+                }
+              ]]></source>
+            </configuration>
           </execution>
         </executions>
       </plugin>

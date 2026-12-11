@@ -27,6 +27,7 @@
     <name>TomEE :: TCK :: Jakarta Data Signature Tests</name>
 
     <properties>
+        <tomee.build.name>${project.groupId}.data.signature.test</tomee.build.name>
         <jakarta.data-tck.version>1.0.1</jakarta.data-tck.version>
         <!-- Must match the Arquillian version the TCK was built against -->
         <arquillian.version.tck>1.10.1.Final</arquillian.version.tck>

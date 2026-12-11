@@ -27,6 +27,7 @@
   <name>TomEE :: TCK :: Bean Validation TomEE</name>
 
   <properties>
+    <tomee.build.name>${project.groupId}.bval.tomee</tomee.build.name>
     <openejb.home>${project.build.directory}${file.separator}apache-tomee-webprofile-${project.version}</openejb.home>
     <suiteFile>${project.build.directory}/dependency/tck-tests.xml</suiteFile>
   </properties>

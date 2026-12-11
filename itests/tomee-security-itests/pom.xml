@@ -30,6 +30,10 @@
   <packaging>jar</packaging>
   <name>TomEE :: iTests :: TomEE Security</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.security.itests</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

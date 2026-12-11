@@ -26,6 +26,10 @@
   <artifactId>tomee-embedded</artifactId>
   <name>TomEE :: Gradle Plugins :: TomEE Embedded</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.embedded</tomee.build.name>
+  </properties>
+
   <dependencies>
     <!-- don't put any tomee dependency there -->
   </dependencies>

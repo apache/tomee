@@ -32,6 +32,7 @@
 
 
   <properties>
+    <tomee.build.name>${project.groupId}.openejb.jee</tomee.build.name>
     <openejb.osgi.import.pkg>
       org.apache.geronimo.specs.jpa;resolution:=optional,
       org.apache.geronimo.specs.activation;resolution:=optional,

@@ -58,6 +58,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.openejb.embedded.maven.plugin</tomee.build.name>
     <maven-plugin.prefix>openejb-embedded</maven-plugin.prefix>
   </properties>
 </project>

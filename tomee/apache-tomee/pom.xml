@@ -280,6 +280,14 @@
                       <outputDirectory>${webprofile.work-dir}</outputDirectory>
                       <destFileName>apache-tomcat-${tomcat.version}.zip</destFileName>
                     </artifactItem>
+                    <artifactItem> <!-- from the reactor, not from the local repository -->
+                      <groupId>${project.groupId}</groupId>
+                      <artifactId>tomee-webapp</artifactId>
+                      <version>${project.version}</version>
+                      <type>zip</type>
+                      <outputDirectory>${webprofile.work-dir}</outputDirectory>
+                      <destFileName>tomee-webapp-${project.version}.zip</destFileName>
+                    </artifactItem>
                   </artifactItems>
                 </configuration>
               </execution>
@@ -298,6 +306,14 @@
                       <type>zip</type>
                       <outputDirectory>${plus.work-dir}</outputDirectory>
                       <destFileName>apache-tomcat-${tomcat.version}.zip</destFileName>
+                    </artifactItem>
+                    <artifactItem> <!-- from the reactor, not from the local repository -->
+                      <groupId>${project.groupId}</groupId>
+                      <artifactId>tomee-plus-webapp</artifactId>
+                      <version>${project.version}</version>
+                      <type>zip</type>
+                      <outputDirectory>${plus.work-dir}</outputDirectory>
+                      <destFileName>tomee-plus-webapp-${project.version}.zip</destFileName>
                     </artifactItem>
                   </artifactItems>
                 </configuration>
@@ -318,6 +334,14 @@
                       <outputDirectory>${plume.work-dir}</outputDirectory>
                       <destFileName>apache-tomcat-${tomcat.version}.zip</destFileName>
                     </artifactItem>
+                    <artifactItem> <!-- from the reactor, not from the local repository -->
+                      <groupId>${project.groupId}</groupId>
+                      <artifactId>tomee-plume-webapp</artifactId>
+                      <version>${project.version}</version>
+                      <type>zip</type>
+                      <outputDirectory>${plume.work-dir}</outputDirectory>
+                      <destFileName>tomee-plume-webapp-${project.version}.zip</destFileName>
+                    </artifactItem>
                   </artifactItems>
                 </configuration>
               </execution>
@@ -336,6 +360,14 @@
                       <type>zip</type>
                       <outputDirectory>${microprofile.work-dir}</outputDirectory>
                       <destFileName>apache-tomcat-${tomcat.version}.zip</destFileName>
+                    </artifactItem>
+                    <artifactItem> <!-- from the reactor, not from the local repository -->
+                      <groupId>${project.groupId}</groupId>
+                      <artifactId>tomee-microprofile-webapp</artifactId>
+                      <version>${project.version}</version>
+                      <type>zip</type>
+                      <outputDirectory>${microprofile.work-dir}</outputDirectory>
+                      <destFileName>tomee-microprofile-webapp-${project.version}.zip</destFileName>
                     </artifactItem>
                   </artifactItems>
                 </configuration>
@@ -676,6 +708,14 @@
                       <type>zip</type>
                       <outputDirectory>${plume.work-dir}</outputDirectory>
                       <destFileName>apache-tomcat-${tomcat.version}.zip</destFileName>
+                    </artifactItem>
+                    <artifactItem> <!-- from the reactor, not from the local repository -->
+                      <groupId>${project.groupId}</groupId>
+                      <artifactId>tomee-plume-webapp</artifactId>
+                      <version>${project.version}</version>
+                      <type>zip</type>
+                      <outputDirectory>${plume.work-dir}</outputDirectory>
+                      <destFileName>tomee-plume-webapp-${project.version}.zip</destFileName>
                     </artifactItem>
                   </artifactItems>
                 </configuration>
