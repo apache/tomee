@@ -24,12 +24,15 @@ import org.junit.Test;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Properties;
 import javax.wsdl.WSDLException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -117,5 +120,52 @@ public class URLClassLoaderFirstTest {
         };
 
         assertTrue(URLClassLoaderFirst.shouldSkipJsf(singleCopyLoader, "jakarta.faces.application.Application"));
+    }
+
+    @Test
+    public void filterResourcesKeepsSeveralContainerResources() throws Exception {
+        // TOMEE-4752: TomEE Plume lists the persistence provider services of OpenJPA and EclipseLink.
+        // Removing the first container one let the other one win, depending on the jar order of lib/.
+        // META-INF/MANIFEST.MF stands in for a filterable resource the container has several of.
+        final String name = "META-INF/MANIFEST.MF";
+        final List<URL> container = Collections.list(URLClassLoaderFirst.class.getClassLoader().getResources(name));
+        assertTrue(container.size() > 1);
+
+        SystemInstance.init(new Properties());
+        SystemInstance.get().setProperty("openejb.classloader.filterable-resources", name);
+        URLClassLoaderFirst.reloadConfig();
+        try {
+            assertEquals(container, Collections.list(URLClassLoaderFirst.filterResources(name, Collections.enumeration(container))));
+
+            final List<URL> withApplication = new ArrayList<>(container);
+            withApplication.add(0, new URL("file:/tmp/fake-webapp/WEB-INF/classes/" + name));
+            assertEquals(withApplication, Collections.list(URLClassLoaderFirst.filterResources(name, Collections.enumeration(withApplication))));
+        } finally {
+            SystemInstance.reset();
+            URLClassLoaderFirst.reloadConfig();
+        }
+    }
+
+    @Test
+    public void filterResourcesRemovesTheSingleContainerResourceForTheApplicationOne() throws Exception {
+        final String name = "org/apache/openejb/util/classloader/URLClassLoaderFirst.class";
+        final List<URL> container = Collections.list(URLClassLoaderFirst.class.getClassLoader().getResources(name));
+        assertEquals(1, container.size());
+
+        SystemInstance.init(new Properties());
+        SystemInstance.get().setProperty("openejb.classloader.filterable-resources", name);
+        URLClassLoaderFirst.reloadConfig();
+        try {
+            assertEquals(container, Collections.list(URLClassLoaderFirst.filterResources(name, Collections.enumeration(container))));
+
+            final URL application = new URL("file:/tmp/fake-webapp/WEB-INF/classes/" + name);
+            final List<URL> withApplication = new ArrayList<>(container);
+            withApplication.add(0, application);
+            assertEquals(Collections.singletonList(application),
+                Collections.list(URLClassLoaderFirst.filterResources(name, Collections.enumeration(withApplication))));
+        } finally {
+            SystemInstance.reset();
+            URLClassLoaderFirst.reloadConfig();
+        }
     }
 }

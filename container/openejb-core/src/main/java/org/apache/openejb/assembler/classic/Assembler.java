@@ -115,6 +115,7 @@ import org.apache.openejb.monitoring.MBeanPojoWrapper;
 import org.apache.openejb.monitoring.ObjectNameBuilder;
 import org.apache.openejb.monitoring.remote.RemoteResourceMonitor;
 import org.apache.openejb.observer.Observes;
+import org.apache.openejb.persistence.DefaultProviderFirstResolver;
 import org.apache.openejb.persistence.JtaEntityManagerRegistry;
 import org.apache.openejb.persistence.PersistenceClassLoaderHandler;
 import org.apache.openejb.quartz.Scheduler;
@@ -198,6 +199,8 @@ import javax.naming.InitialContext;
 import javax.naming.NameAlreadyBoundException;
 import javax.naming.NamingEnumeration;
 import javax.naming.NamingException;
+import jakarta.persistence.spi.PersistenceProviderResolver;
+import jakarta.persistence.spi.PersistenceProviderResolverHolder;
 import jakarta.resource.cci.Connection;
 import jakarta.resource.cci.ConnectionFactory;
 import jakarta.resource.spi.BootstrapContext;
@@ -294,6 +297,8 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
     public final boolean threadStackOnTimeout;
     private final CoreContainerSystem containerSystem;
     private final PersistenceClassLoaderHandler persistenceClassLoaderHandler;
+    private PersistenceProviderResolver previousPersistenceProviderResolver;
+    private PersistenceProviderResolver installedPersistenceProviderResolver;
     private final JndiBuilder jndiBuilder;
     private TransactionManager transactionManager;
     private SecurityService securityService;
@@ -359,6 +364,7 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
         persistenceClassLoaderHandler = new PersistenceClassLoaderHandlerImpl();
 
         installNaming();
+        installPersistenceProviderResolver();
 
         final SystemInstance system = SystemInstance.get();
 
@@ -384,6 +390,34 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
         system.fireEvent(new AssemblerCreated());
 
         initBValFiltering();
+    }
+
+    /**
+     * Lets {@link jakarta.persistence.Persistence} try the container's default persistence provider first,
+     * so an application bootstrapped persistence unit without a provider gets the same provider as a
+     * container managed one instead of whichever provider the class loader happens to list first.
+     */
+    private void installPersistenceProviderResolver() {
+        final PersistenceProviderResolver current = PersistenceProviderResolverHolder.getPersistenceProviderResolver();
+        if (!(current instanceof DefaultProviderFirstResolver)) {
+            final PersistenceProviderResolver installed = new DefaultProviderFirstResolver(current);
+            PersistenceProviderResolverHolder.setPersistenceProviderResolver(installed);
+            previousPersistenceProviderResolver = current;
+            installedPersistenceProviderResolver = installed;
+        }
+    }
+
+    /**
+     * Gives {@link jakarta.persistence.Persistence} its previous resolver back once the container is gone,
+     * the holder being JVM wide.
+     */
+    private void uninstallPersistenceProviderResolver() {
+        if (installedPersistenceProviderResolver != null
+                && PersistenceProviderResolverHolder.getPersistenceProviderResolver() == installedPersistenceProviderResolver) {
+            PersistenceProviderResolverHolder.setPersistenceProviderResolver(previousPersistenceProviderResolver);
+        }
+        installedPersistenceProviderResolver = null;
+        previousPersistenceProviderResolver = null;
     }
 
     private void initBValFiltering() {
@@ -2033,6 +2067,7 @@ public class Assembler extends AssemblerTool implements org.apache.openejb.spi.A
                 }
             }
 
+            uninstallPersistenceProviderResolver();
             SystemInstance.reset();
         } finally {
             l.unlock();
