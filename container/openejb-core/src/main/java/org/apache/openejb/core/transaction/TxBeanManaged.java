@@ -131,7 +131,7 @@ public class TxBeanManaged extends JtaTransactionPolicy implements BeanTransacti
             try {
                 beanTransaction.rollback();
             } catch (final Exception e) {
-                logger.error("Error rolling back suspended transaction for discarded stateful session bean instance");
+                logger.error("Error rolling back a suspended bean-managed transaction that can no longer be resumed", e);
             }
         }
     }
