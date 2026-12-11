@@ -47,6 +47,12 @@ public class Instance implements Serializable {
 
     private boolean inUse;
     private SuspendedTransaction beanTransaction;
+    // calls running on this instance; a release requested meanwhile, e.g. when the bean commits its
+    // bean-managed transaction, waits for them to end, so the instance never goes back while in use
+    private int invocations;
+    private boolean releaseDeferred;
+    // set once the instance is removed or discarded, so no later call can resume its bean-managed transaction
+    private boolean discarded;
     private final Stack<Transaction> transaction = new Stack<>();
     private final ReentrantLock lock = new ReentrantLock();
 
@@ -96,6 +102,78 @@ public class Instance implements Serializable {
 
     public synchronized void setBeanTransaction(final SuspendedTransaction beanTransaction) {
         this.beanTransaction = beanTransaction;
+    }
+
+    /**
+     * Hands the bean-managed transaction a previous call left open over to the call that resumes it.
+     * Taking and clearing it at once means a concurrent {@link #discard()} (e.g. on undeploy) and the
+     * resuming call never both get the same transaction.
+     *
+     * @return the suspended bean-managed transaction, or null
+     */
+    public synchronized SuspendedTransaction takeBeanTransaction() {
+        final SuspendedTransaction suspendedTransaction = beanTransaction;
+        beanTransaction = null;
+        return suspendedTransaction;
+    }
+
+    /**
+     * Associates the bean-managed transaction a call left open with this instance, unless the
+     * instance was discarded meanwhile.
+     *
+     * @return the transaction the caller has to destroy because the instance was discarded, or null
+     */
+    public synchronized SuspendedTransaction keepBeanTransaction(final SuspendedTransaction beanTransaction) {
+        if (discarded) {
+            return beanTransaction;
+        }
+        this.beanTransaction = beanTransaction;
+        return null;
+    }
+
+    /**
+     * Marks this instance as removed or discarded.
+     *
+     * @return the suspended bean-managed transaction the caller has to destroy, or null
+     */
+    public synchronized SuspendedTransaction discard() {
+        discarded = true;
+        final SuspendedTransaction suspendedTransaction = beanTransaction;
+        beanTransaction = null;
+        return suspendedTransaction;
+    }
+
+    public synchronized boolean isDiscarded() {
+        return discarded;
+    }
+
+    public synchronized void startInvocation() {
+        invocations++;
+    }
+
+    /**
+     * @return true when a release was deferred while the last running call was in progress
+     */
+    public synchronized boolean endInvocation() {
+        if (invocations > 0) {
+            invocations--;
+        }
+        if (invocations > 0 || !releaseDeferred) {
+            return false;
+        }
+        releaseDeferred = false;
+        return true;
+    }
+
+    /**
+     * @return true when a call is in progress, so the release has to wait until it ended
+     */
+    public synchronized boolean deferRelease() {
+        if (invocations == 0) {
+            return false;
+        }
+        releaseDeferred = true;
+        return true;
     }
 
     public synchronized Transaction getTransaction() {

@@ -106,7 +106,10 @@ public abstract class EjbObjectProxyHandler extends BaseEjbProxyHandler {
             * the server to the stub.
             */
         } catch (final InvalidateReferenceException ire) {
-            invalidateAllHandlers(getRegistryId());
+            // a concurrent call, e.g. one that made the container discard the instance, may have invalidated it already
+            if (isValid()) {
+                invalidateAllHandlers(getRegistryId());
+            }
             exc = ire.getRootCause() != null ? ire.getRootCause() : new RemoteException("InvalidateReferenceException: " + ire);
             throw exc;
             /*

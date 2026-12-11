@@ -38,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.IllegalClassFormatException;
+import java.lang.ref.WeakReference;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -354,8 +355,14 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
 
     public void addTransformer(final ClassTransformer classTransformer) {
         if (persistenceClassLoaderHandler != null) {
-            final PersistenceClassFileTransformer classFileTransformer = new PersistenceClassFileTransformer(classTransformer);
+            final PersistenceClassFileTransformer classFileTransformer = new PersistenceClassFileTransformer(classTransformer, classLoader);
             persistenceClassLoaderHandler.addTransformer(id, classLoader, classFileTransformer);
+        }
+    }
+
+    public void removeTransformers() {
+        if (persistenceClassLoaderHandler != null && id != null) {
+            persistenceClassLoaderHandler.destroy(id);
         }
     }
 
@@ -378,9 +385,22 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
 
     public static class PersistenceClassFileTransformer implements ClassFileTransformer {
         private final ClassTransformer classTransformer;
+        // A JVM-wide transformer can outlive the persistence unit, e.g. during agent bootstrap.
+        private final WeakReference<ClassLoader> persistenceUnitClassLoader;
 
         public PersistenceClassFileTransformer(final ClassTransformer classTransformer) {
+            this(classTransformer, null);
+        }
+
+        /**
+         * @param persistenceUnitClassLoader the class loader of the persistence unit: when it is not the container class
+         *                                   loader, classes it defines belong to the application and always reach the
+         *                                   provider, even when their package looks like a server one (e.g. entities in
+         *                                   a {@code com.sun.*} package)
+         */
+        public PersistenceClassFileTransformer(final ClassTransformer classTransformer, final ClassLoader persistenceUnitClassLoader) {
             this.classTransformer = classTransformer;
+            this.persistenceUnitClassLoader = new WeakReference<>(persistenceUnitClassLoader);
         }
 
         public byte[] transform(final ClassLoader classLoader, final String className, final Class<?> classBeingRedefined,
@@ -394,7 +414,7 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
                 return classfileBuffer;
             }
             final String replace = className.replace('/', '.');
-            if (isServerClass(replace)) {
+            if (!isPersistenceUnitClass(classLoader) && isServerClass(replace)) {
                 return classfileBuffer;
             }
             try {
@@ -403,6 +423,13 @@ public class PersistenceUnitInfoImpl implements PersistenceUnitInfo {
                 // TODO log stack trace here because we can not pass the exception received to the one forwarded
                 throw new IllegalClassFormatException(e.getMessage());
             }
+        }
+
+        // a persistence unit sharing the container class loader (embedded container, tests) also loads the server
+        // classes, keep skipping them by package there
+        private boolean isPersistenceUnitClass(final ClassLoader classLoader) {
+            return classLoader != null && classLoader == persistenceUnitClassLoader.get()
+                && classLoader != PersistenceClassFileTransformer.class.getClassLoader();
         }
     }
 
