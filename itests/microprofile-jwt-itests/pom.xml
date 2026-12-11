@@ -30,6 +30,10 @@
   <packaging>jar</packaging>
   <name>TomEE :: iTests :: MicroProfile JWT</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.jwt.itests</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

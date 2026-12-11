@@ -74,6 +74,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.tomee.embedded.maven.plugin</tomee.build.name>
     <maven-plugin.prefix>tomee-embedded</maven-plugin.prefix>
   </properties>
 

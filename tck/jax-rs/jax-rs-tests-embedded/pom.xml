@@ -28,6 +28,10 @@
     <name>TomEE :: TCK :: JAX-RS TCK :: Tests Embedded</name>
 
 
+    <properties>
+        <tomee.build.name>${project.groupId}.jax.rs.tests.embedded</tomee.build.name>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>jakarta.ws.rs</groupId>

@@ -26,6 +26,10 @@
     <artifactId>jax-rs-signature-test</artifactId>
     <name>TomEE :: TCK :: JAX-RS TCK :: Signature Test</name>
 
+    <properties>
+        <tomee.build.name>${project.groupId}.jax.rs.signature.test</tomee.build.name>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>

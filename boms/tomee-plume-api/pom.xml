@@ -39,6 +39,10 @@
 
   <name>TomEE :: BOMs :: TomEE Plume API</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.plume.api</tomee.build.name>
+  </properties>
+
   <dependencyManagement>
     <dependencies>
       <dependency>

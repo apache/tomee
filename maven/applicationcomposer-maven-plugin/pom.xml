@@ -60,6 +60,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.applicationcomposer.maven.plugin</tomee.build.name>
     <maven-plugin.prefix>applicationcomposer</maven-plugin.prefix>
   </properties>
 </project>

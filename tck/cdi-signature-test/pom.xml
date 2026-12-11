@@ -26,6 +26,10 @@
   <artifactId>cdi-signature-test</artifactId>
   <name>TomEE :: TCK :: CDI TCK Signature Tests</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.cdi.signature.test</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>${project.groupId}</groupId>

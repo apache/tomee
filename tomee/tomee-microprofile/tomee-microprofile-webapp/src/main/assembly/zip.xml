@@ -76,7 +76,7 @@
         <exclude>org.apache.tomcat:*</exclude>
         <!-- wars and pom -->
         <exclude>*:war</exclude>
-        <exclude>*:pom</exclude>
+        <exclude>*:*:pom</exclude>
         <exclude>org.apache.geronimo.specs:geronimo-javamail_1.5_spec</exclude>
         <exclude>org.apache.geronimo.javamail:geronimo-javamail_1.5_mail</exclude>
         <exclude>org.apache.geronimo.specs:geronimo-javamail_1.4_spec</exclude>

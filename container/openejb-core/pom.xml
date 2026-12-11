@@ -391,8 +391,11 @@
             </goals>
             <configuration>
               <target>
+                <!-- reproducible builds: use project.build.outputTimestamp instead of the current time -->
+                <property name="ant.tstamp.now.iso" value="${project.build.outputTimestamp}" />
                 <tstamp>
-                  <format property="TSTAMP" pattern="hh:mm" />
+                  <format property="DSTAMP" pattern="yyyyMMdd" timezone="UTC" />
+                  <format property="TSTAMP" pattern="HH:mm" timezone="UTC" />
                 </tstamp>
                 <replace file="target/classes/openejb-version.properties" token="@DATE-REPLACED-BY-MAVEN@" value="${DSTAMP}" />
                 <replace file="target/classes/openejb-version.properties" token="@TIME-REPLACED-BY-MAVEN@" value="${TSTAMP}" />

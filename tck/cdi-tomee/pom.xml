@@ -31,6 +31,7 @@
    -->
 
   <properties>
+    <tomee.build.name>${project.groupId}.cdi.tomee</tomee.build.name>
     <suite.name>passing</suite.name>
     <tomee.opts>-Xmx4g</tomee.opts>
   </properties>

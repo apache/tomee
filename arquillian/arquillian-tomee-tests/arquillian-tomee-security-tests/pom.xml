@@ -28,6 +28,7 @@
   <name>TomEE :: Arquillian Adaptors Parent :: Tests :: Security</name>
 
   <properties>
+    <tomee.build.name>${project.groupId}.arquillian.tomee.security.tests</tomee.build.name>
     <profile-under-test>webprofile</profile-under-test>
   </properties>
 

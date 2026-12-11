@@ -43,6 +43,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.arquillian.tomee.jaxws.tests</tomee.build.name>
     <profile-under-test>plus</profile-under-test>
   </properties>
 
