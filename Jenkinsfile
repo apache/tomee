@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-// Used by the "Pipeline script from SCM" job https://ci-builds.apache.org/job/TomEE/job/main-pipeline/
+// Configure the tomee-10.x job with "Pipeline script from SCM" for this branch.
 // Every stage with its own agent checks out the repository itself (Declarative's implicit "checkout scm").
 pipeline {
     agent none
@@ -54,7 +54,7 @@ pipeline {
 
         stage('Build and test') {
             parallel {
-                // the job only builds main, so no "when { branch 'main' }": that condition needs a multibranch job
+                // The SCM job builds only tomee-10.x. A branch condition would require a multibranch job.
                 stage('Deploy snapshots') {
                     agent { label 'ubuntu' }
                     steps {
@@ -108,7 +108,7 @@ pipeline {
                     agent { label 'ubuntu' }
                     steps {
                         sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn -T 2C clean install -DskipTests'
-                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn install -pl tck -amd -Pall-adapters,tck-cdi,tck-jsonp,tck-jsonb,tck-jax-rs,mp-tck-all,tck-concurrency,tck-security,tck-data'
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE/.repository" mvn install -pl tck -amd -Pall-adapters,tck-cdi,tck-jsonp,tck-jsonb,tck-jax-rs,mp-tck-all,tck-concurrency'
                     }
                     post { always { junit allowEmptyResults: true, testResults: '**/target/*-reports/TEST-*.xml' } }
                 }
