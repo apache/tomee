@@ -134,6 +134,10 @@ public class TomEEMavenPluginRule implements MethodRule {
                     if (run) {
                         super.run();
                     } else {
+                        // Preparing the JVM arguments also copies persistent javaagents into the distribution.
+                        if (persistJavaagents) {
+                            generateJVMArgs();
+                        }
                         try {
                             next.evaluate();
                         } catch (Throwable throwable) {

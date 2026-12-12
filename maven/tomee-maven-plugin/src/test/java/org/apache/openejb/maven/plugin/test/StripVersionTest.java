@@ -30,10 +30,10 @@ import static org.junit.Assert.assertTrue;
 
 public class StripVersionTest {
     @Rule
-    public TomEEMavenPluginRule TMPRule = new TomEEMavenPluginRule();
+    public TomEEMavenPluginRule TMPRule = new TomEEMavenPluginRule().noRun();
 
     @Config
-    private final List<String> javaagents = singletonList("org.apache.sirona:sirona-javaagent:0.2-incubating:jar:shaded");
+    private final List<String> javaagents = singletonList("org.apache.sirona:sirona-javaagent:0.3-incubating:jar:shaded");
 
     @Config
     private final List<String> libs = singletonList("org.codehaus.plexus:plexus-utils:" + getPlexusVersion());
