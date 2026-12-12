@@ -71,7 +71,7 @@ pipeline {
                     agent { label 'ubuntu' }
                     steps {
                         sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE@tmp/.repository" mvn clean install -DskipTests -Pno-examples,apache-release -Dgpg.skip'
-                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE@tmp/.repository" mvn clean verify artifact:compare -Dcompare.fail=true -DskipTests -Pno-examples,apache-release -Dgpg.skip'
+                        sh 'JAVA_TOOL_OPTIONS="-Dmaven.repo.local=$WORKSPACE@tmp/.repository" mvn clean verify artifact:compare -Dcompare.fail=true -Dbuildinfo.ignoreJavadoc=false -DskipTests -Pno-examples,apache-release -Dgpg.skip'
                     }
                 }
 
