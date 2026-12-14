@@ -27,6 +27,7 @@
     <name>TomEE :: TCK :: Concurrency Standalone</name>
 
     <properties>
+        <tomee.build.name>${project.groupId}.concurrency.standalone</tomee.build.name>
         <!-- General properties -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>17</maven.compiler.source>

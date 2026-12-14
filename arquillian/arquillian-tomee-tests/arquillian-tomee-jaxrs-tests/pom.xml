@@ -55,6 +55,7 @@
   </dependencies>
 
   <properties>
+    <tomee.build.name>${project.groupId}.arquillian.tomee.jaxrs.tests</tomee.build.name>
     <profile-under-test>webprofile</profile-under-test>
   </properties>
 </project>

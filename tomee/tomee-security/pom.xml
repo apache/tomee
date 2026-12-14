@@ -32,6 +32,10 @@
   <name>TomEE :: TomEE :: Security</name>
   <description>Implementation of Java EE Security JSR-375</description>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.security</tomee.build.name>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.apache.myfaces.core</groupId>

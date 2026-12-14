@@ -28,6 +28,10 @@
   <artifactId>microprofile-health-tck</artifactId>
   <name>TomEE :: TCK :: MicroProfile Health TCK</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.health.tck</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

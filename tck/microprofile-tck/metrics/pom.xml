@@ -28,6 +28,10 @@
   <artifactId>microprofile-metrics-tck</artifactId>
   <name>TomEE :: TCK :: MicroProfile Metrics TCK</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.metrics.tck</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

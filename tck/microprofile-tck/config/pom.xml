@@ -28,6 +28,10 @@
   <artifactId>microprofile-config-tck</artifactId>
   <name>TomEE :: TCK :: MicroProfile Config TCK</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.microprofile.config.tck</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>

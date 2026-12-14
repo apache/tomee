@@ -26,6 +26,10 @@
     <artifactId>jsonp-signature-test</artifactId>
     <name>TomEE :: TCK :: JSON-P Signature Tests</name>
 
+    <properties>
+        <tomee.build.name>${project.groupId}.jsonp.signature.test</tomee.build.name>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.apache.tomee</groupId>

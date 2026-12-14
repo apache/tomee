@@ -30,6 +30,10 @@
   <packaging>jar</packaging>
   <name>TomEE :: iTests :: TomEE MicroProfile</name>
 
+  <properties>
+    <tomee.build.name>${project.groupId}.tomee.microprofile.itests</tomee.build.name>
+  </properties>
+
   <build>
     <plugins>
       <plugin>
