@@ -108,7 +108,7 @@
     <version.soap-api>3.0.0</version.soap-api>
     <version.jaxws-api>4.0.0</version.jaxws-api>
 
-    <version.tomee-patch-plugin>0.10</version.tomee-patch-plugin>
+    <version.tomee-patch-plugin>1.0.0</version.tomee-patch-plugin>
 
     <!-- Reproducible builds, see https://maven.apache.org/guides/mini/guide-reproducible-builds.html.
          maven-release-plugin updates this timestamp on release. -->
@@ -435,19 +435,6 @@
           <groupId>org.apache.tomee.patch</groupId>
           <artifactId>tomee-patch-plugin</artifactId>
           <version>${version.tomee-patch-plugin}</version>
-          <dependencies>
-            <dependency>
-              <groupId>org.apache.tomee.patch</groupId>
-              <artifactId>tomee-patch-core</artifactId>
-              <version>${version.tomee-patch-plugin}</version>
-              <exclusions>
-                <exclusion>
-                  <groupId>org.apache.tomee</groupId>
-                  <artifactId>openejb-cxf-rs</artifactId>
-                </exclusion>
-              </exclusions>
-            </dependency>
-          </dependencies>
         </plugin>
       </plugins>
     </pluginManagement>
