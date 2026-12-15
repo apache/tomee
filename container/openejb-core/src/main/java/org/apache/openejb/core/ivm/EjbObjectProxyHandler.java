@@ -65,6 +65,27 @@ public abstract class EjbObjectProxyHandler extends BaseEjbProxyHandler {
 
     public abstract Object getRegistryId();
 
+    /**
+     * Invalidates all handlers of the bean identity this handler removed.  A concurrent call, e.g. one that waited
+     * for the removed instance and got an {@link InvalidateReferenceException}, may invalidate them first, at any
+     * time, so the registry id is taken before the remove and an invalidation meanwhile is tolerated.
+     *
+     * @param registryId the {@link #getRegistryId()} taken before the remove
+     */
+    protected void invalidateAllHandlersAfterRemove(final Object registryId) {
+        if (!isValid()) {
+            return;
+        }
+        try {
+            invalidateAllHandlers(registryId);
+        } catch (final IllegalStateException e) {
+            // getBeanContext() fails once this handler is invalidated, the handlers are invalid either way
+            if (isValid()) {
+                throw e;
+            }
+        }
+    }
+
     @Override
     public Object _invoke(final Object p, final Class interfce, final Method m, final Object[] a) throws Throwable {
         Object retValue = null;
