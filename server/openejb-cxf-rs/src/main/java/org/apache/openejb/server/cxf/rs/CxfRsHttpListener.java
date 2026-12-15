@@ -45,6 +45,7 @@ import org.apache.cxf.jaxrs.utils.ResourceUtils;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationInInterceptor;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationOutInterceptor;
 import org.apache.cxf.jaxrs.validation.ValidationExceptionMapper;
+import org.apache.cxf.message.FaultMode;
 import org.apache.cxf.message.Message;
 import org.apache.cxf.service.invoker.Invoker;
 import org.apache.cxf.transport.DestinationFactory;
@@ -107,9 +108,13 @@ import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import jakarta.validation.executable.ExecutableType;
+import jakarta.validation.executable.ValidateOnExecution;
 import jakarta.validation.metadata.MethodDescriptor;
 import jakarta.ws.rs.ConstrainedTo;
 import jakarta.ws.rs.ApplicationPath;
@@ -1151,11 +1156,32 @@ public class CxfRsHttpListener implements RsHttpListener {
             final BeanValidationProvider provider = new BeanValidationProvider(); // todo: close the factory
             ValidatorFactory validatorFactory = Validation.buildDefaultValidatorFactory();
             final Validator validator = validatorFactory.getValidator();
+            // resource methods shaped like getters are not properties of the resource to read during its validation
+            final Validator resourceValidator = validatorFactory.usingContext()
+                    .traversableResolver(new ResourceMethodTraversableResolver(validatorFactory.getTraversableResolver()))
+                    .getValidator();
 
             final BeanValidationInInterceptor in = new JAXRSBeanValidationInInterceptor() {
                 @Override
                 protected Object getServiceObject(final Message message) {
                     return CxfRsHttpListener.this.getServiceObject(message);
+                }
+
+                @Override
+                public void handleMessage(final Message message) {
+                    final Method method = getServiceMethod(message);
+                    if (method == null || !isExecutableValidationDisabled(method)) {
+                        super.handleMessage(message);
+                        return;
+                    }
+
+                    // CXF skips handleValidation for @ValidateOnExecution(type = NONE), but that annotation only
+                    // turns off the validation of the parameters and the return value, not the resource instance.
+                    final Object resourceInstance = getServiceObject(message);
+                    if (resourceInstance != null && !isEjbResource(message)) {
+                        message.getExchange().put(PojoInvoker.RequestValidation.class,
+                                () -> validateResource(resourceValidator, resourceInstance));
+                    }
                 }
 
                 @Override
@@ -1168,7 +1194,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                     // CXF injects fields in JAXRSInvoker, after PRE_INVOKE. Jakarta REST 4.0 section 7.6 orders
                     // resource validation after injection and before method parameter validation.
                     message.getExchange().put(PojoInvoker.RequestValidation.class, () -> {
-                        provider.validateBean(contextualInstance(resourceInstance));
+                        validateResource(resourceValidator, resourceInstance);
                         if (!isValidatedByCdi(message)) {
                             super.handleValidation(message, resourceInstance, method, arguments);
                         }
@@ -1187,7 +1213,7 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (arguments.size() != 1) {
+                    if (arguments.size() != 1 || isExceptionResponse(message)) {
                         return;
                     }
 
@@ -1415,6 +1441,29 @@ public class CxfRsHttpListener implements RsHttpListener {
         final Object instance = resourceInstance instanceof OwbNormalScopeProxy
                 ? NormalScopeProxyFactory.unwrapInstance(resourceInstance) : resourceInstance;
         return ClassHelper.getRealObject(instance);
+    }
+
+    private void validateResource(final Validator validator, final Object resourceInstance) {
+        final Set<ConstraintViolation<Object>> violations = validator.validate(contextualInstance(resourceInstance));
+        if (!violations.isEmpty()) {
+            throw new ConstraintViolationException(violations);
+        }
+    }
+
+    private boolean isExecutableValidationDisabled(final Method method) {
+        final ValidateOnExecution validateOnExecution = method.getAnnotation(ValidateOnExecution.class);
+        return validateOnExecution != null && validateOnExecution.type().length == 1
+                && validateOnExecution.type()[0] == ExecutableType.NONE;
+    }
+
+    /**
+     * The invocation of the resource method (or the validation preceding it in {@link PojoInvoker}) failed and the
+     * response comes from an exception mapper, it is not a return value of the method to validate.
+     * {@link org.apache.cxf.service.invoker.AbstractInvoker} flags the failure on the request message.
+     */
+    private boolean isExceptionResponse(final Message message) {
+        final Message inMessage = message.getExchange().getInMessage();
+        return inMessage != null && inMessage.get(FaultMode.class) != null;
     }
 
     private boolean isEjbResource(final Message message) {
