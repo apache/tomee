@@ -18,6 +18,7 @@ package org.apache.openejb.cdi.persistence;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.event.Observes;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Any;
@@ -56,9 +57,12 @@ import org.apache.webbeans.config.WebBeansContext;
 
 import javax.naming.NamingException;
 import java.lang.annotation.Annotation;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +83,19 @@ import java.util.function.Function;
  * All of them carry the {@code <qualifier>} elements of the unit, or {@code @Default} when the unit
  * declares none. The utility beans use the application's matching factory bean when present,
  * otherwise the factory TomEE created and bound for the unit.
+ *
+ * <p>When the application provides the {@code EntityManagerFactory} bean of a unit's qualifiers, the
+ * beans of the unit no longer all come from the same factory, as the specification words them:
+ * <ul>
+ *   <li>the utility beans call "the appropriate getter method of the {@code EntityManagerFactory}
+ *       bean", so they use the application's factory bean. A {@code @Dependent} factory bean is
+ *       destroyed with the utility bean it was obtained for;</li>
+ *   <li>the {@code EntityManager} bean is still registered, "for each persistence unit", and stays the
+ *       container-managed entity manager of the unit: only the factory TomEE bound for the unit lets it
+ *       take part in the transaction and share its persistence context with the
+ *       {@code @PersistenceContext} entity managers of the unit. An application whose factory bean is
+ *       not the unit's one provides its own {@code EntityManager} bean too.</li>
+ * </ul>
  *
  * <p>Deviations, all to stay compatible with existing applications:
  * <ul>
@@ -109,7 +126,9 @@ import java.util.function.Function;
  *
  * <p>In an EAR the application-level CDI container gets the beans of the units outside the web
  * modules, and each web module's container the beans of its own units; the web module containers
- * inherit the application-level beans.
+ * inherit the application-level beans. The closest unit wins: a unit of a web module gets its beans
+ * even when an application-level unit has the same qualifiers, and the web module's beans hide the
+ * inherited ones.
  */
 public class PersistenceCDIExtension implements Extension {
 
@@ -226,10 +245,8 @@ public class PersistenceCDIExtension implements Extension {
      * @return {@code null} when it cannot be determined, in which case no bean is registered
      */
     private ModuleScope findModuleScope() {
-        final WebBeansContext webBeansContext;
-        try {
-            webBeansContext = WebBeansContext.currentInstance();
-        } catch (final RuntimeException re) {
+        final WebBeansContext webBeansContext = OpenEJBLifecycle.CURRENT_WEB_BEANS_CONTEXT.get();
+        if (webBeansContext == null) {
             return null;
         }
 
@@ -343,8 +360,8 @@ public class PersistenceCDIExtension implements Extension {
 
     /**
      * Registers the beans of one persistence unit. It lives only during {@code AfterBeanDiscovery}:
-     * the bean callbacks capture a {@link UnitResources}, not this object, so the event and the
-     * {@code BeanManager} are not retained for the life of the container.
+     * the bean callbacks capture a {@link UnitResources} or an {@link ApplicationFactory}, not this
+     * object, so the event is not retained for the life of the container.
      */
     private final class UnitBeans {
         private final PersistenceUnitInfo unitInfo;
@@ -384,6 +401,11 @@ public class PersistenceCDIExtension implements Extension {
 
             if (isJta()) {
                 if (isFree(EntityManager.class)) {
+                    if (!registerFactory) {
+                        LOGGER.info("The EntityManager CDI bean of persistence unit " + unitInfo.name + " is the unit's container-managed "
+                                + "entity manager, whereas its CriteriaBuilder, PersistenceUnitUtil, Cache, SchemaManager and Metamodel "
+                                + "beans come from the EntityManagerFactory bean the application provides");
+                    }
                     afterBeanDiscovery.addBean()
                             .id(id(EntityManager.class))
                             .beanClass(EntityManager.class)
@@ -397,14 +419,16 @@ public class PersistenceCDIExtension implements Extension {
                         + "no container-managed EntityManager CDI bean is registered for it");
             }
 
-            addFactoryAccessor(CriteriaBuilder.class, EntityManagerFactory::getCriteriaBuilder);
-            addFactoryAccessor(PersistenceUnitUtil.class, EntityManagerFactory::getPersistenceUnitUtil);
-            addFactoryAccessor(Cache.class, EntityManagerFactory::getCache);
-            addFactoryAccessor(SchemaManager.class, EntityManagerFactory::getSchemaManager);
-            addFactoryAccessor(Metamodel.class, EntityManagerFactory::getMetamodel);
+            final ApplicationFactory applicationFactory = registerFactory ? null : new ApplicationFactory(beanManager, qualifiers, unitInfo.name);
+            addFactoryAccessor(CriteriaBuilder.class, EntityManagerFactory::getCriteriaBuilder, applicationFactory);
+            addFactoryAccessor(PersistenceUnitUtil.class, EntityManagerFactory::getPersistenceUnitUtil, applicationFactory);
+            addFactoryAccessor(Cache.class, EntityManagerFactory::getCache, applicationFactory);
+            addFactoryAccessor(SchemaManager.class, EntityManagerFactory::getSchemaManager, applicationFactory);
+            addFactoryAccessor(Metamodel.class, EntityManagerFactory::getMetamodel, applicationFactory);
         }
 
-        private <T> void addFactoryAccessor(final Class<T> type, final Function<EntityManagerFactory, T> getter) {
+        private <T> void addFactoryAccessor(final Class<T> type, final Function<EntityManagerFactory, T> getter,
+                                            final ApplicationFactory applicationFactory) {
             if (!isFree(type)) {
                 return;
             }
@@ -414,13 +438,14 @@ public class PersistenceCDIExtension implements Extension {
                     .types(Object.class, type)
                     .qualifiers(beanQualifiers)
                     .scope(Dependent.class);
-            if (registerFactory) {
+            if (applicationFactory == null) {
                 // Keep the unit identity even when several units have the same qualifiers.
                 final UnitResources unit = resources;
                 accessor.createWith(context -> getter.apply(unit.entityManagerFactory()));
             } else {
-                // OpenWebBeans supplies an Instance with the accessor bean's qualifiers.
-                accessor.produceWith(beans -> getter.apply(beans.select(EntityManagerFactory.class).get()));
+                // the application's factory bean may be @Dependent: it lives as long as the utility object
+                accessor.createWith(context -> applicationFactory.obtain(getter))
+                        .destroyWith((instance, context) -> applicationFactory.release(instance));
             }
         }
 
@@ -429,12 +454,28 @@ public class PersistenceCDIExtension implements Extension {
          * {@code @Produces @PersistenceContext EntityManager em;} being the common case.
          */
         private boolean isFree(final Class<?> type) {
-            if (beanManager.getBeans(type, qualifiers.toArray(new Annotation[0])).isEmpty()) {
-                return true;
+            for (final Bean<?> bean : beanManager.getBeans(type, qualifiers.toArray(new Annotation[0]))) {
+                if (!isInheritedUnitBean(bean)) {
+                    LOGGER.info("The application provides a " + type.getName() + " bean with qualifiers " + qualifiers
+                            + ", not registering the one of persistence unit " + unitInfo.name);
+                    return false;
+                }
             }
-            LOGGER.info("The application provides a " + type.getName() + " bean with qualifiers " + qualifiers
-                    + ", not registering the one of persistence unit " + unitInfo.name);
-            return false;
+            return true;
+        }
+
+        /**
+         * The container of a web module of an EAR sees the beans of the application-level units: the
+         * module's own unit is closer and wins, its beans hide the inherited ones once the container
+         * started. The beans this extension registers in the container being started are not deployed
+         * yet, so any of them found here comes from the application-level container.
+         */
+        private boolean isInheritedUnitBean(final Bean<?> bean) {
+            if (!(bean instanceof PassivationCapable passivationCapable)) {
+                return false;
+            }
+            final String id = passivationCapable.getId();
+            return id != null && id.startsWith(BEAN_ID_PREFIX);
         }
 
         private boolean isJta() {
@@ -444,6 +485,89 @@ public class PersistenceCDIExtension implements Extension {
 
         private String id(final Class<?> type) {
             return BEAN_ID_PREFIX + type.getName() + "#" + unitInfo.id;
+        }
+    }
+
+    /**
+     * The {@code EntityManagerFactory} bean the application provides for the qualifiers of a unit, as
+     * the utility beans use it. A {@code @Dependent} factory instance is obtained for each utility
+     * object and destroyed with it, so the application's disposer runs; a normal-scoped one is a
+     * client proxy, which needs no destruction.
+     */
+    private final class ApplicationFactory {
+        private final BeanManager beanManager;
+        private final Annotation[] qualifiers;
+        private final String unitName;
+        private final Map<Object, Deque<Runnable>> destroyers = new IdentityHashMap<>();
+        private volatile Bean<?> bean;
+
+        private ApplicationFactory(final BeanManager beanManager, final Set<Annotation> qualifiers, final String unitName) {
+            this.beanManager = beanManager;
+            this.qualifiers = qualifiers.toArray(new Annotation[0]);
+            this.unitName = unitName;
+        }
+
+        private <T> T obtain(final Function<EntityManagerFactory, T> getter) {
+            final Bean<?> factoryBean = bean();
+            final CreationalContext<?> creationalContext = beanManager.createCreationalContext(factoryBean);
+            final Object factory = beanManager.getReference(factoryBean, EntityManagerFactory.class, creationalContext);
+            if (beanManager.isNormalScope(factoryBean.getScope())) {
+                // a client proxy, the factory lives in its own context
+                return getter.apply(EntityManagerFactory.class.cast(factory));
+            }
+
+            final Runnable destroyer = () -> destroy(factoryBean, factory, creationalContext);
+            final T instance;
+            try {
+                instance = getter.apply(EntityManagerFactory.class.cast(factory));
+            } catch (final RuntimeException | Error e) {
+                destroyer.run();
+                throw e;
+            }
+            if (instance == null) { // CDI does not destroy a null instance
+                destroyer.run();
+                return null;
+            }
+            synchronized (destroyers) {
+                destroyers.computeIfAbsent(instance, key -> new ArrayDeque<>()).push(destroyer);
+            }
+            return instance;
+        }
+
+        /**
+         * Destroys the {@code @Dependent} factory obtained for a utility object being destroyed.
+         */
+        private void release(final Object instance) {
+            final Runnable destroyer;
+            synchronized (destroyers) {
+                final Deque<Runnable> instanceDestroyers = destroyers.get(instance);
+                if (instanceDestroyers == null) {
+                    return;
+                }
+                destroyer = instanceDestroyers.pop();
+                if (instanceDestroyers.isEmpty()) {
+                    destroyers.remove(instance);
+                }
+            }
+            destroyer.run();
+        }
+
+        @SuppressWarnings("unchecked")
+        private <F> void destroy(final Bean<F> factoryBean, final Object factory, final CreationalContext<?> creationalContext) {
+            // Bean.destroy runs the disposer and releases the factory's own dependent objects
+            factoryBean.destroy((F) factory, (CreationalContext<F>) creationalContext);
+        }
+
+        private Bean<?> bean() {
+            Bean<?> resolved = bean;
+            if (resolved == null) {
+                resolved = beanManager.resolve(beanManager.getBeans(EntityManagerFactory.class, qualifiers));
+                if (resolved == null) {
+                    throw new IllegalStateException("No EntityManagerFactory bean for the qualifiers of persistence unit " + unitName);
+                }
+                bean = resolved;
+            }
+            return resolved;
         }
     }
 

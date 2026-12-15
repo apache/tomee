@@ -18,33 +18,42 @@ package org.apache.openejb.cdi.persistence;
 
 import jakarta.enterprise.concurrent.ManagedExecutorDefinition;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
+import jakarta.enterprise.inject.spi.PassivationCapable;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.PersistenceUnit;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.metamodel.Metamodel;
+import jakarta.transaction.TransactionManager;
 import org.apache.openejb.jee.jpa.unit.Persistence;
+import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.testing.ApplicationComposers;
 import org.apache.openejb.testing.Configuration;
 import org.apache.openejb.testing.Module;
 import org.junit.Test;
 
+import java.lang.annotation.Annotation;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -73,6 +82,64 @@ public class PersistenceCDIExtensionDeploymentTest {
             assertEquals(1, factory.getMetamodel().getEntities().size());
             assertEquals(factory.getMetamodel().getEntities(), metamodel.getEntities());
             assertTrue(beans.select(Metamodel.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE).get().getEntities().isEmpty());
+
+            // the @UnitA EntityManager is still the container-managed one of pcdi-other, the unit with these qualifiers
+            final Bean<?> entityManagerBean = app.beanManager.resolve(
+                    app.beanManager.getBeans(EntityManager.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE));
+            assertTrue(((PassivationCapable) entityManagerBean).getId().startsWith(PersistenceCDIExtension.BEAN_ID_PREFIX));
+            inTransaction(() -> {
+                final EntityManager entityManager = beans.select(EntityManager.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE).get();
+                assertNotNull(entityManager.getMetamodel().entity(PersistenceCDIExtensionTest.Person.class));
+                assertNotNull(entityManager.getEntityManagerFactory().getMetamodel().entity(PersistenceCDIExtensionTest.Person.class));
+            });
+        });
+    }
+
+    private void inTransaction(final Runnable task) {
+        final TransactionManager transactionManager = SystemInstance.get().getComponent(TransactionManager.class);
+        try {
+            transactionManager.begin();
+            try {
+                task.run();
+            } finally {
+                transactionManager.commit();
+            }
+        } catch (final RuntimeException | Error e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    public void dependentApplicationFactoryIsDestroyedWithTheUtilityBeans() throws Exception {
+        DependentFactoryProducer.CREATED.set(0);
+        DependentFactoryProducer.DISPOSED.set(0);
+        final App app = new App(PersistenceCDIExtensionTest.UnitA.class.getName(), null, null,
+                DependentFactoryProducer.class, UtilityClient.class);
+        new ApplicationComposers(App.class).evaluate(app, () -> {
+            assertProducedBy(app.beanManager, EntityManagerFactory.class, DependentFactoryProducer.class,
+                    PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE);
+            final Instance<Object> beans = app.beanManager.createInstance();
+            final Instance<CriteriaBuilder> criteriaBuilders = beans.select(CriteriaBuilder.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE);
+            for (int i = 1; i <= 3; i++) {
+                final CriteriaBuilder criteriaBuilder = criteriaBuilders.get();
+                assertEquals(i, DependentFactoryProducer.CREATED.get());
+                assertEquals(i - 1, DependentFactoryProducer.DISPOSED.get());
+                assertNotNull(criteriaBuilder.createTupleQuery());
+                criteriaBuilders.destroy(criteriaBuilder);
+                assertEquals(i, DependentFactoryProducer.DISPOSED.get());
+            }
+
+            // as a dependent object of another bean: the factory lives as long as that bean
+            final Instance<UtilityClient> clients = beans.select(UtilityClient.class);
+            final UtilityClient client = clients.get();
+            assertEquals(5, DependentFactoryProducer.CREATED.get());
+            assertEquals(3, DependentFactoryProducer.DISPOSED.get());
+            assertNotNull(client.metamodel.getEntities());
+            assertNotNull(client.cache);
+            clients.destroy(client);
+            assertEquals(5, DependentFactoryProducer.DISPOSED.get());
         });
     }
 
@@ -115,8 +182,9 @@ public class PersistenceCDIExtensionDeploymentTest {
         });
     }
 
-    private void assertProducedBy(final BeanManager beanManager, final Class<?> type, final Class<?> producer) {
-        final Set<Bean<?>> beans = beanManager.getBeans(type);
+    private void assertProducedBy(final BeanManager beanManager, final Class<?> type, final Class<?> producer,
+                                  final Annotation... qualifiers) {
+        final Set<Bean<?>> beans = beanManager.getBeans(type, qualifiers);
         assertEquals(1, beans.size());
         assertEquals(producer, beans.iterator().next().getBeanClass());
     }
@@ -233,6 +301,39 @@ public class PersistenceCDIExtensionDeploymentTest {
         @PersistenceCDIExtensionTest.UnitA
         @PersistenceUnit(unitName = "pcdi-deployment")
         private EntityManagerFactory qualifiedFactory;
+    }
+
+    /**
+     * A factory producer as tutorials write it: a new factory for each injection, closed by a disposer.
+     * It hands out the unit's factory and only counts, the unit's factory must stay open.
+     */
+    public static class DependentFactoryProducer {
+        private static final AtomicInteger CREATED = new AtomicInteger();
+        private static final AtomicInteger DISPOSED = new AtomicInteger();
+
+        @PersistenceUnit(unitName = "pcdi-deployment")
+        private EntityManagerFactory unitFactory;
+
+        @Produces
+        @PersistenceCDIExtensionTest.UnitA
+        public EntityManagerFactory create() {
+            CREATED.incrementAndGet();
+            return unitFactory;
+        }
+
+        public void close(@Disposes @PersistenceCDIExtensionTest.UnitA final EntityManagerFactory factory) {
+            DISPOSED.incrementAndGet();
+        }
+    }
+
+    public static class UtilityClient {
+        @Inject
+        @PersistenceCDIExtensionTest.UnitA
+        private Metamodel metamodel;
+
+        @Inject
+        @PersistenceCDIExtensionTest.UnitA
+        private Cache cache;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
