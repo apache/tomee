@@ -202,7 +202,6 @@ public class GenerateBoms {
 
     /**
      * The Automatic-Module-Name of a BOM, maven-jar-plugin rejects the dashes of the artifactId.
-     * The expression is added here, the test resources with the templates are filtered.
      */
     private String toModuleName(final String artifactId) {
         return "${project.groupId}." + artifactId.replace('-', '.');
