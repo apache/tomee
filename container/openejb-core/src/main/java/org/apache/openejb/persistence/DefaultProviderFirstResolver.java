@@ -61,7 +61,7 @@ public class DefaultProviderFirstResolver implements PersistenceProviderResolver
     @Override
     public List<PersistenceProvider> getPersistenceProviders() {
         final List<PersistenceProvider> providers = delegate.getPersistenceProviders();
-        final String preferred = SystemInstance.get().getOptions().get(PROVIDER_PROP, PersistenceBootstrap.DEFAULT_PROVIDER);
+        final String preferred = preferredProvider();
         final ClassLoader container = DefaultProviderFirstResolver.class.getClassLoader();
 
         int firstContainerProvider = -1;
@@ -82,6 +82,20 @@ public class DefaultProviderFirstResolver implements PersistenceProviderResolver
         final List<PersistenceProvider> ordered = new ArrayList<>(providers);
         ordered.add(firstContainerProvider, ordered.remove(preferredProvider));
         return ordered;
+    }
+
+    /**
+     * Resolves the {@code jakarta.persistence.provider} option the way
+     * {@link SystemInstance#getOptions()} does (container properties, then system properties,
+     * then the default), but without its logging: this runs on every provider lookup and the
+     * options log every value they find at INFO.
+     */
+    private String preferredProvider() {
+        final String configured = SystemInstance.get().getProperty(PROVIDER_PROP);
+        if (configured != null) {
+            return configured;
+        }
+        return System.getProperty(PROVIDER_PROP, PersistenceBootstrap.DEFAULT_PROVIDER);
     }
 
     @Override

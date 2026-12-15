@@ -20,6 +20,8 @@ import org.apache.openejb.jee.EjbJar;
 import org.apache.openejb.junit.ApplicationComposer;
 import org.apache.openejb.loader.Files;
 import org.apache.openejb.loader.IO;
+import org.apache.openejb.loader.Options;
+import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.testing.Module;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -128,6 +130,98 @@ public class DefaultProviderFirstResolverTest {
             });
 
             assertEquals(List.of(applicationProvider, defaultProvider, otherContainerProvider), resolver.getPersistenceProviders());
+        }
+    }
+
+    @Test
+    public void lookupHonoursTheConfiguredProviderWithoutLogging() {
+        final PersistenceProvider defaultProvider = new org.apache.openjpa.persistence.PersistenceProviderImpl();
+        final PersistenceProvider configuredProvider = new AnyUnitProvider();
+        final List<PersistenceProvider> listed = List.of(defaultProvider, configuredProvider);
+        final DefaultProviderFirstResolver resolver = new DefaultProviderFirstResolver(new PersistenceProviderResolver() {
+            @Override
+            public List<PersistenceProvider> getPersistenceProviders() {
+                return listed;
+            }
+
+            @Override
+            public void clearCachedProviders() {
+                // no-op
+            }
+        });
+
+        final SystemInstance system = SystemInstance.get();
+        final Options options = system.getOptions();
+        final Options.Log previousLogger = options.getLogger();
+        final String previousProvider = system.getProperty("jakarta.persistence.provider");
+        final RecordingLog log = new RecordingLog();
+        options.setLogger(log);
+        system.setProperty("jakarta.persistence.provider", AnyUnitProvider.class.getName());
+        try {
+            for (int i = 0; i < 5; i++) {
+                assertEquals(List.of(configuredProvider, defaultProvider), resolver.getPersistenceProviders());
+            }
+            assertEquals("provider lookups logged: " + log.messages, List.of(), log.messages);
+        } finally {
+            options.setLogger(previousLogger);
+            if (previousProvider == null) {
+                system.getProperties().remove("jakarta.persistence.provider");
+            } else {
+                system.setProperty("jakarta.persistence.provider", previousProvider);
+            }
+        }
+    }
+
+    /**
+     * Records every message the options log, at any level.
+     */
+    private static class RecordingLog implements Options.Log {
+
+        private final List<String> messages = new ArrayList<>();
+
+        @Override
+        public boolean isDebugEnabled() {
+            return true;
+        }
+
+        @Override
+        public boolean isInfoEnabled() {
+            return true;
+        }
+
+        @Override
+        public boolean isWarningEnabled() {
+            return true;
+        }
+
+        @Override
+        public void warning(final String message, final Throwable t) {
+            messages.add(message);
+        }
+
+        @Override
+        public void warning(final String message) {
+            messages.add(message);
+        }
+
+        @Override
+        public void debug(final String message, final Throwable t) {
+            messages.add(message);
+        }
+
+        @Override
+        public void debug(final String message) {
+            messages.add(message);
+        }
+
+        @Override
+        public void info(final String message, final Throwable t) {
+            messages.add(message);
+        }
+
+        @Override
+        public void info(final String message) {
+            messages.add(message);
         }
     }
 
