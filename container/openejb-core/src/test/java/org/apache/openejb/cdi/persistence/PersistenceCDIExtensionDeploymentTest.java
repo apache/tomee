@@ -26,6 +26,7 @@ import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.PassivationCapable;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import jakarta.inject.Singleton;
 import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -140,6 +141,35 @@ public class PersistenceCDIExtensionDeploymentTest {
             assertNotNull(client.cache);
             clients.destroy(client);
             assertEquals(5, DependentFactoryProducer.DISPOSED.get());
+        });
+    }
+
+    @Test
+    public void singletonApplicationFactoryIsNotDestroyedWithTheUtilityBeans() throws Exception {
+        SingletonFactoryProducer.CREATED.set(0);
+        SingletonFactoryProducer.DISPOSED.set(0);
+        final App app = new App(PersistenceCDIExtensionTest.UnitA.class.getName(), null, null,
+                SingletonFactoryProducer.class, UtilityClient.class);
+        new ApplicationComposers(App.class).evaluate(app, () -> {
+            assertProducedBy(app.beanManager, EntityManagerFactory.class, SingletonFactoryProducer.class,
+                    PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE);
+            final Instance<Object> beans = app.beanManager.createInstance();
+            final Instance<CriteriaBuilder> criteriaBuilders = beans.select(CriteriaBuilder.class, PersistenceCDIExtensionTest.UnitA.Literal.INSTANCE);
+            for (int i = 1; i <= 3; i++) {
+                final CriteriaBuilder criteriaBuilder = criteriaBuilders.get();
+                assertNotNull(criteriaBuilder.createTupleQuery());
+                criteriaBuilders.destroy(criteriaBuilder);
+                assertEquals(1, SingletonFactoryProducer.CREATED.get());
+                assertEquals(0, SingletonFactoryProducer.DISPOSED.get());
+            }
+
+            final Instance<UtilityClient> clients = beans.select(UtilityClient.class);
+            final UtilityClient client = clients.get();
+            assertNotNull(client.metamodel.getEntities());
+            assertNotNull(client.cache);
+            clients.destroy(client);
+            assertEquals(1, SingletonFactoryProducer.CREATED.get());
+            assertEquals(0, SingletonFactoryProducer.DISPOSED.get());
         });
     }
 
@@ -315,6 +345,26 @@ public class PersistenceCDIExtensionDeploymentTest {
         private EntityManagerFactory unitFactory;
 
         @Produces
+        @PersistenceCDIExtensionTest.UnitA
+        public EntityManagerFactory create() {
+            CREATED.incrementAndGet();
+            return unitFactory;
+        }
+
+        public void close(@Disposes @PersistenceCDIExtensionTest.UnitA final EntityManagerFactory factory) {
+            DISPOSED.incrementAndGet();
+        }
+    }
+
+    public static class SingletonFactoryProducer {
+        private static final AtomicInteger CREATED = new AtomicInteger();
+        private static final AtomicInteger DISPOSED = new AtomicInteger();
+
+        @PersistenceUnit(unitName = "pcdi-deployment")
+        private EntityManagerFactory unitFactory;
+
+        @Produces
+        @Singleton
         @PersistenceCDIExtensionTest.UnitA
         public EntityManagerFactory create() {
             CREATED.incrementAndGet();

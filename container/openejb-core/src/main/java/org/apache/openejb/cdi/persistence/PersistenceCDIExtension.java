@@ -403,8 +403,8 @@ public class PersistenceCDIExtension implements Extension {
                 if (isFree(EntityManager.class)) {
                     if (!registerFactory) {
                         LOGGER.info("The EntityManager CDI bean of persistence unit " + unitInfo.name + " is the unit's container-managed "
-                                + "entity manager, whereas its CriteriaBuilder, PersistenceUnitUtil, Cache, SchemaManager and Metamodel "
-                                + "beans come from the EntityManagerFactory bean the application provides");
+                                + "entity manager, whereas the CriteriaBuilder, PersistenceUnitUtil, Cache, SchemaManager and Metamodel "
+                                + "beans it registers for the unit come from the EntityManagerFactory bean the application provides");
                     }
                     afterBeanDiscovery.addBean()
                             .id(id(EntityManager.class))
@@ -491,8 +491,10 @@ public class PersistenceCDIExtension implements Extension {
     /**
      * The {@code EntityManagerFactory} bean the application provides for the qualifiers of a unit, as
      * the utility beans use it. A {@code @Dependent} factory instance is obtained for each utility
-     * object and destroyed with it, so the application's disposer runs; a normal-scoped one is a
-     * client proxy, which needs no destruction.
+     * object and destroyed with it, so the application's disposer runs; a factory of any other scope
+     * (normal or pseudo-scoped such as {@code @Singleton}) belongs to its context and is never destroyed here.
+     * It keeps the {@link BeanManager} of the deployment for the life of the container, as the
+     * utility beans need it each time they are created.
      */
     private final class ApplicationFactory {
         private final BeanManager beanManager;
@@ -511,8 +513,8 @@ public class PersistenceCDIExtension implements Extension {
             final Bean<?> factoryBean = bean();
             final CreationalContext<?> creationalContext = beanManager.createCreationalContext(factoryBean);
             final Object factory = beanManager.getReference(factoryBean, EntityManagerFactory.class, creationalContext);
-            if (beanManager.isNormalScope(factoryBean.getScope())) {
-                // a client proxy, the factory lives in its own context
+            if (factoryBean.getScope() != Dependent.class) {
+                // a client proxy or a pseudo-scoped (e.g. @Singleton) instance: the factory lives in its own context
                 return getter.apply(EntityManagerFactory.class.cast(factory));
             }
 
