@@ -152,6 +152,7 @@ import java.util.Map;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1212,8 +1213,32 @@ public class CxfRsHttpListener implements RsHttpListener {
                 }
 
                 @Override
+                public void handleMessage(final Message message) {
+                    // checked before the resource instance is looked up again, its creation may be what failed
+                    if (isInvocationResult(message)) {
+                        super.handleMessage(message);
+                    }
+                }
+
+                @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (arguments.size() != 1 || !isInvocationResult(message)) {
+                    if (arguments.size() != 1) {
+                        return;
+                    }
+
+                    final MethodDescriptor constraintsForMethod = validator.getConstraintsForClass(resourceInstance.getClass())
+                            .getConstraintsForMethod(method.getName(), method.getParameterTypes());
+                    if (constraintsForMethod == null || !constraintsForMethod.hasConstrainedReturnValue()) {
+                        return;
+                    }
+
+                    // the constraints on the return value of an asynchronous method apply to its CompletionStage, not
+                    // to the value the stage completed with. @Valid still cascades to that value, as to a Response entity.
+                    if (CompletionStage.class.isAssignableFrom(method.getReturnType())) {
+                        final Object value = arguments.get(0) instanceof Response result ? result.getEntity() : arguments.get(0);
+                        if (constraintsForMethod.getReturnValueDescriptor().isCascaded() && value != null) {
+                            provider.validateReturnValue(value);
+                        }
                         return;
                     }
 
@@ -1221,12 +1246,6 @@ public class CxfRsHttpListener implements RsHttpListener {
                     final Response response = arguments.get(0) instanceof Response result && Response.class.isAssignableFrom(method.getReturnType())
                             ? result : null;
                     if (validatedByCdi && response == null) {
-                        return;
-                    }
-                    final MethodDescriptor constraintsForMethod = validator.getConstraintsForClass(resourceInstance.getClass())
-                            .getConstraintsForMethod(method.getName(), method.getParameterTypes());
-
-                    if (constraintsForMethod == null || !constraintsForMethod.hasConstrainedReturnValue()) {
                         return;
                     }
 

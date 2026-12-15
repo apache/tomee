@@ -72,7 +72,8 @@ public class BValValidationPhasesTest {
         return ShrinkWrap.create(WebArchive.class, "BValValidationPhasesTest.war")
             .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
                 CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
-                NoExecutableValidationResource.class, Unauthorized.class, UnauthorizedFilter.class)
+                NoExecutableValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
+                ConstrainedLocatorResource.class, LocatedResource.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"annotated\" />"), "beans.xml");
     }
 
@@ -108,6 +109,39 @@ public class BValValidationPhasesTest {
     @Test
     public void mappedExceptionOfAsyncMethodWithConstrainedReturnValueKeepsItsStatus() {
         assertEquals(404, target().path("constrained/async-missing").request().get().getStatus());
+    }
+
+    @Test
+    public void asyncMethodWithConstrainedReturnValueAnswersTheValueItCompletedWith() {
+        assertEquals("ok", target().path("constrained/async").request().get(String.class));
+    }
+
+    @Test
+    public void validCascadedAsyncValueIsOk() {
+        assertEquals("ok", target().path("constrained/async-item").request(MediaType.APPLICATION_JSON_TYPE)
+            .get(Item.class).getName());
+    }
+
+    @Test
+    public void invalidCascadedAsyncValueIsInternalServerError() {
+        assertEquals(500, target().path("constrained/async-item").queryParam("invalid", true)
+            .request(MediaType.APPLICATION_JSON_TYPE).get().getStatus());
+    }
+
+    @Test
+    public void subResourceOfLocatorWithConstrainedReturnValueIsInvoked() {
+        assertEquals("ok", target().path("locator/sub").request().get(String.class));
+    }
+
+    @Test
+    public void unmatchedPathBelowLocatorWithConstrainedReturnValueIsNotFound() {
+        assertEquals(404, target().path("locator/sub/nomatch").request().get().getStatus());
+    }
+
+    @Test
+    public void unmatchedMethodBelowLocatorWithConstrainedReturnValueIsMethodNotAllowed() {
+        assertEquals(405, target().path("locator/sub").request()
+            .post(Entity.entity("ok", MediaType.TEXT_PLAIN_TYPE)).getStatus());
     }
 
     @Test
@@ -185,6 +219,21 @@ public class BValValidationPhasesTest {
             });
         }
 
+        @GET
+        @Path("async")
+        @NotNull
+        public CompletionStage<String> async() {
+            return CompletableFuture.supplyAsync(() -> "ok");
+        }
+
+        @GET
+        @Path("async-item")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public CompletionStage<Item> asyncItem(@QueryParam("invalid") final boolean invalid) {
+            return CompletableFuture.supplyAsync(() -> new Item(invalid ? null : "ok"));
+        }
+
         @Path("sub")
         public ConstrainedSubResource sub() {
             return new ConstrainedSubResource();
@@ -197,6 +246,22 @@ public class BValValidationPhasesTest {
         @NotNull
         public String missing() {
             throw new NotFoundException();
+        }
+    }
+
+    @Path("locator")
+    public static class ConstrainedLocatorResource {
+        @Path("sub")
+        @NotNull
+        public LocatedResource sub() {
+            return new LocatedResource();
+        }
+    }
+
+    public static class LocatedResource {
+        @GET
+        public String get() {
+            return "ok";
         }
     }
 

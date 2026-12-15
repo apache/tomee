@@ -24,9 +24,9 @@ import jakarta.ws.rs.container.AsyncResponse;
 
 /**
  * Marks on the exchange that the resource method of an operation returned normally, so its result is a return
- * value to validate. Responses produced without that, by a filter calling {@code abortWith}, an exception
- * thrown while the resource instance is created or validated, an exception thrown by the method or an
- * exceptionally completed asynchronous result, are not return values of the method.
+ * value to validate. The result of a sub-resource locator never is. Responses produced without that, by a filter
+ * calling {@code abortWith}, an exception thrown while the resource instance is created or validated, an exception
+ * thrown by the method or an exceptionally completed asynchronous result, are not return values of the method.
  */
 public final class CompletedInvocation {
     private final OperationResourceInfo operation;
@@ -42,8 +42,9 @@ public final class CompletedInvocation {
      * @return true when the response of the exchange is the result of the operation this invocation completed
      */
     public boolean isResultOf(final Exchange exchange) {
-        // a sub-resource locator returned normally, then the sub-resource method failed
-        if (operation == null || operation != exchange.get(OperationResourceInfo.class)) {
+        // a locator returns the sub-resource, never the entity of the response. The exchange keeps the locator
+        // when no sub-resource method matches or when that method fails.
+        if (operation == null || operation.isSubResourceLocator() || operation != exchange.get(OperationResourceInfo.class)) {
             return false;
         }
         // an asynchronous result (AsyncResponse or CompletionStage) completed with an exception
