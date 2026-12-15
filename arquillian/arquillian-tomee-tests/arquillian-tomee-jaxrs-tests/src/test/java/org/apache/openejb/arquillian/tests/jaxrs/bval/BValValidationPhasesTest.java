@@ -23,6 +23,7 @@ import jakarta.validation.constraints.Size;
 import jakarta.validation.executable.ExecutableType;
 import jakarta.validation.executable.ValidateOnExecution;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NameBinding;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -31,8 +32,11 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.ext.Provider;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
@@ -42,8 +46,14 @@ import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.net.URL;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import static org.junit.Assert.assertEquals;
 
@@ -60,8 +70,9 @@ public class BValValidationPhasesTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValValidationPhasesTest.war")
-            .addClasses(ConstrainedReturnResource.class, GetterResource.class, CdiGetterResource.class,
-                Item.class, NoExecutableValidationResource.class)
+            .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
+                CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
+                NoExecutableValidationResource.class, Unauthorized.class, UnauthorizedFilter.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"annotated\" />"), "beans.xml");
     }
 
@@ -82,6 +93,29 @@ public class BValValidationPhasesTest {
     @Test
     public void mappedExceptionOfMethodWithConstrainedReturnValueKeepsItsStatus() {
         assertEquals(404, target().path("constrained/missing").request().get().getStatus());
+    }
+
+    @Test
+    public void abortedRequestOfMethodWithConstrainedReturnValueKeepsItsStatus() {
+        assertEquals(401, target().path("constrained/abort").request().get().getStatus());
+    }
+
+    @Test
+    public void mappedExceptionOfSubResourceMethodWithConstrainedReturnValueKeepsItsStatus() {
+        assertEquals(404, target().path("constrained/sub/missing").request().get().getStatus());
+    }
+
+    @Test
+    public void mappedExceptionOfAsyncMethodWithConstrainedReturnValueKeepsItsStatus() {
+        assertEquals(404, target().path("constrained/async-missing").request().get().getStatus());
+    }
+
+    @Test
+    public void invalidParameterOfCdiMethodWithConstrainedReturnValueIsBadRequest() {
+        assertEquals(400, target().path("cdi-constrained/echo").request()
+            .post(Entity.entity("too long", MediaType.TEXT_PLAIN_TYPE)).getStatus());
+        assertEquals("ok", target().path("cdi-constrained/echo").request()
+            .post(Entity.entity("ok", MediaType.TEXT_PLAIN_TYPE), String.class));
     }
 
     @Test
@@ -108,6 +142,9 @@ public class BValValidationPhasesTest {
         assertEquals("ok", target().path("no-executable-validation").queryParam("q", "ok")
             .queryParam("p", "too long").request().get(String.class));
         assertEquals(400, target().path("no-executable-validation").request().get().getStatus());
+        // nor is the return value
+        assertEquals(204, target().path("no-executable-validation/null").queryParam("q", "ok")
+            .request().get().getStatus());
     }
 
     private WebTarget target() {
@@ -129,6 +166,63 @@ public class BValValidationPhasesTest {
         @Produces(MediaType.APPLICATION_JSON)
         public Item missing() {
             throw new NotFoundException();
+        }
+
+        @GET
+        @Path("abort")
+        @Unauthorized
+        @NotNull
+        public String abort() {
+            return "invoked";
+        }
+
+        @GET
+        @Path("async-missing")
+        @NotNull
+        public CompletionStage<String> asyncMissing() {
+            return CompletableFuture.supplyAsync(() -> {
+                throw new NotFoundException();
+            });
+        }
+
+        @Path("sub")
+        public ConstrainedSubResource sub() {
+            return new ConstrainedSubResource();
+        }
+    }
+
+    public static class ConstrainedSubResource {
+        @GET
+        @Path("missing")
+        @NotNull
+        public String missing() {
+            throw new NotFoundException();
+        }
+    }
+
+    @Path("cdi-constrained")
+    @RequestScoped
+    public static class CdiConstrainedReturnResource {
+        @POST
+        @Path("echo")
+        @NotNull
+        public String echo(@Size(max = 3) final String value) {
+            return value;
+        }
+    }
+
+    @NameBinding
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    public @interface Unauthorized {
+    }
+
+    @Provider
+    @Unauthorized
+    public static class UnauthorizedFilter implements ContainerRequestFilter {
+        @Override
+        public void filter(final ContainerRequestContext requestContext) {
+            requestContext.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());
         }
     }
 
@@ -170,6 +264,14 @@ public class BValValidationPhasesTest {
         @ValidateOnExecution(type = ExecutableType.NONE)
         public String get(@QueryParam("p") @Size(max = 3) final String parameter) {
             return query;
+        }
+
+        @GET
+        @Path("null")
+        @NotNull
+        @ValidateOnExecution(type = ExecutableType.NONE)
+        public String getNull() {
+            return null;
         }
     }
 

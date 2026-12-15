@@ -44,7 +44,9 @@ public class PojoInvoker extends JAXRSInvoker {
             if (validation != null) {
                 validation.validate();
             }
-            return m.invoke(serviceObject, args);
+            final Object result = m.invoke(serviceObject, args);
+            exchange.put(CompletedInvocation.class, new CompletedInvocation(exchange));
+            return result;
         } finally {
             if (tcclToUse != null) {
                 thread.setContextClassLoader(oldLoader);

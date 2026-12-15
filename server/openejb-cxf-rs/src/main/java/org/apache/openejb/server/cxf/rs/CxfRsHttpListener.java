@@ -45,7 +45,7 @@ import org.apache.cxf.jaxrs.utils.ResourceUtils;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationInInterceptor;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationOutInterceptor;
 import org.apache.cxf.jaxrs.validation.ValidationExceptionMapper;
-import org.apache.cxf.message.FaultMode;
+import org.apache.cxf.message.Exchange;
 import org.apache.cxf.message.Message;
 import org.apache.cxf.service.invoker.Invoker;
 import org.apache.cxf.transport.DestinationFactory;
@@ -1213,7 +1213,7 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (arguments.size() != 1 || isExceptionResponse(message)) {
+                    if (arguments.size() != 1 || !isInvocationResult(message)) {
                         return;
                     }
 
@@ -1457,13 +1457,14 @@ public class CxfRsHttpListener implements RsHttpListener {
     }
 
     /**
-     * The invocation of the resource method (or the validation preceding it in {@link PojoInvoker}) failed and the
-     * response comes from an exception mapper, it is not a return value of the method to validate.
-     * {@link org.apache.cxf.service.invoker.AbstractInvoker} flags the failure on the request message.
+     * Only a value the resource method returned is validated against its return value constraints. A response
+     * set by a filter calling {@code abortWith}, or mapped from an exception thrown while the resource instance
+     * is created or validated, by the method itself or by an asynchronous result, is not.
      */
-    private boolean isExceptionResponse(final Message message) {
-        final Message inMessage = message.getExchange().getInMessage();
-        return inMessage != null && inMessage.get(FaultMode.class) != null;
+    private boolean isInvocationResult(final Message message) {
+        final Exchange exchange = message.getExchange();
+        final CompletedInvocation invocation = exchange.get(CompletedInvocation.class);
+        return invocation != null && invocation.isResultOf(exchange);
     }
 
     private boolean isEjbResource(final Message message) {
