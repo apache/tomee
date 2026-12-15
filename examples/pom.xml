@@ -123,7 +123,6 @@
     <module>multiple-tomee-arquillian</module>
     <module>persistence-fragment</module>
     <module>pojo-webservice</module>
-<!--    <module>polling-parent</module>-->
     <module>quartz-app</module>
     <module>realm-in-tomee</module>
     <module>reload-persistence-unit-properties</module>
@@ -208,6 +207,24 @@
 
   </modules>
   <profiles>
+    <profile>
+      <id>release-examples</id>
+      <activation>
+        <property>
+          <name>releaseVersion</name>
+        </property>
+      </activation>
+      <!-- release:prepare updates these standalone examples outside the regular build. -->
+      <modules>
+        <module>import-database-flyway</module>
+        <module>import-database-flyway-maven</module>
+        <module>import-database-liquibase</module>
+        <module>import-database-liquibase-maven</module>
+        <module>mp-jsonb-configuration</module>
+        <module>polling-parent</module>
+        <module>rest-sse-example</module>
+      </modules>
+    </profile>
     <profile>
       <id>apache-release</id>
       <build>

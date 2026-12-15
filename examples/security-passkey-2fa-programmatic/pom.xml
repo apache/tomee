@@ -27,7 +27,6 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <version.tomee>11.0.0-SNAPSHOT</version.tomee>
     <!--
       https://github.com/webauthn4j/webauthn4j
       Pinned to the 0.30.x line: it uses Jackson 2.x, matching the Jackson on
@@ -69,7 +68,7 @@
     <dependency>
       <groupId>org.apache.tomee.bom</groupId>
       <artifactId>tomee-microprofile</artifactId>
-      <version>${version.tomee}</version>
+      <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -95,7 +94,7 @@
       <plugin>
         <groupId>org.apache.tomee.maven</groupId>
         <artifactId>tomee-maven-plugin</artifactId>
-        <version>${version.tomee}</version>
+        <version>${project.version}</version>
         <configuration>
           <tomeeClassifier>microprofile</tomeeClassifier>
           <context>passkey-programmatic</context>

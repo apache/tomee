@@ -571,6 +571,8 @@ public class GenerateBoms {
 
             if ((jar.getName().startsWith("openejb-") ||
                     jar.getName().startsWith("tomee-") ||
+                    jar.getName().startsWith("commons-dbcp2-shade-") ||
+                    jar.getName().startsWith("taglibs-shade-") ||
                     jar.getName().startsWith("mp-common-") ||
                     jar.getName().startsWith("mp-jwt-") ||
                     jar.getName().startsWith("mbean-annotation-"))) {

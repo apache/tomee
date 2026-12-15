@@ -199,7 +199,7 @@
             <configuration>
               <artifacts>
                 <artifact>
-                  <file>${project.build.directory}/taglibs-shade-11.0.0-SNAPSHOT.jar</file>
+                  <file>${project.build.directory}/${project.build.finalName}.jar</file>
                   <type>jar</type>
                   <classifier>optional</classifier>
                 </artifact>

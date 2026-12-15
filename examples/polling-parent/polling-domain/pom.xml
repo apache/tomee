@@ -58,7 +58,7 @@
           <dependency>
             <groupId>org.apache.tomee.bom</groupId>
             <artifactId>tomee-plus-api</artifactId>
-            <version>${tomee.version}</version>
+            <version>${project.version}</version>
           </dependency>
           <dependency>
             <groupId>org.apache.openjpa</groupId>
