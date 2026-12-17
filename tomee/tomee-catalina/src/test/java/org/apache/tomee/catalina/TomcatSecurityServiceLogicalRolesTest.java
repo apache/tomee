@@ -19,6 +19,7 @@ package org.apache.tomee.catalina;
 import org.apache.catalina.Wrapper;
 import org.apache.catalina.realm.GenericPrincipal;
 import org.apache.catalina.realm.RealmBase;
+import org.apache.openejb.core.security.jaas.GroupPrincipal;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -76,12 +77,6 @@ public class TomcatSecurityServiceLogicalRolesTest {
         @Override
         public String getName() {
             return name;
-        }
-    }
-
-    private static class GroupPrincipal extends NamedPrincipal {
-        GroupPrincipal(final String name) {
-            super(name);
         }
     }
 

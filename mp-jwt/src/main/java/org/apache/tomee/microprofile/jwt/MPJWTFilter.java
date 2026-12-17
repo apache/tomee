@@ -34,6 +34,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
+import org.apache.openejb.core.security.jaas.GroupPrincipal;
 import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.spi.SecurityService;
 import org.apache.openejb.util.Logger;
@@ -250,7 +251,8 @@ public class MPJWTFilter implements Filter {
                     final Set<Principal> principals = new LinkedHashSet<>();
                     final JsonWebToken namePrincipal = tokenFunction.apply(request);
                     principals.add(namePrincipal);
-                    principals.addAll(namePrincipal.getGroups().stream().map(role -> (Principal) () -> role).collect(Collectors.<Principal>toList()));
+                    principals.addAll(namePrincipal.getGroups().stream()
+                            .map(role -> (Principal) new GroupPrincipal(role)).collect(Collectors.<Principal>toList()));
                     return new Subject(true, principals, Collections.emptySet(), Collections.emptySet());
                 }
             });
