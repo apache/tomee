@@ -163,7 +163,9 @@ public class TomcatSecurityService extends AbstractSecurityService {
                         roles.add(logicalRole);
                         break;
                     }
-                } else if (principal != null && !callerPrincipals.contains(principal)) {
+                } else if (principal != null && !callerPrincipals.contains(principal)
+                        && !isCallerPrincipal(principal)
+                        && (isRolePrincipal(principal) || principal instanceof RunAsRole)) {
                     final String name = principal.getName();
                     if (logicalRole.equals(name)) {
                         roles.add(logicalRole);

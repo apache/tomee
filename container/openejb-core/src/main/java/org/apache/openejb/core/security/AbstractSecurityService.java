@@ -165,12 +165,24 @@ public abstract class AbstractSecurityService implements DestroyableResource, Se
     public Set<String> getLogicalRoles(final Principal[] principals, final Set<String> logicalRoles) {
         final LinkedHashSet<String> roles = new LinkedHashSet<>(principals.length);
         for (final Principal principal : principals) {
+            if (principal == null || isCallerPrincipal(principal) || !isRolePrincipal(principal)) {
+                continue;
+            }
             final String name = principal.getName();
             if (logicalRoles.contains(name)) {
                 roles.add(name);
             }
         }
         return roles;
+    }
+
+    protected static boolean isCallerPrincipal(final Principal principal) {
+        return principal instanceof jakarta.security.enterprise.CallerPrincipal
+                || principal.getClass().isAnnotationPresent(CallerPrincipal.class);
+    }
+
+    protected static boolean isRolePrincipal(final Principal principal) {
+        return principal instanceof Group || principal instanceof GroupPrincipal;
     }
 
     @Override
