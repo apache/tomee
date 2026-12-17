@@ -307,6 +307,13 @@ public class StatefulContainer implements RpcContainer {
         beanContext.setContainer(null);
         beanContext.setContainerData(null);
 
+        // instances kept checked out, e.g. for a bean-managed transaction left open, never go back to the cache
+        for (final Instance instance : checkedOutInstances.values()) {
+            if (beanContext == instance.beanContext && checkedOutInstances.remove(instance.primaryKey, instance)) {
+                destroyBeanTransaction(instance.discard());
+            }
+        }
+
         if (isPassivable(beanContext)) {
             cache.removeAll(new BeanContextFilter(beanContext.getId()));
         }
@@ -450,6 +457,7 @@ public class StatefulContainer implements RpcContainer {
 
                 // instance starts checked-out
                 checkedOutInstances.put(primaryKey, instance);
+                instance.startInvocation();
 
                 // Register for synchronization callbacks
                 registerSessionSynchronization(instance, createContext);
@@ -561,9 +569,8 @@ public class StatefulContainer implements RpcContainer {
                 // Resume previous Bean transaction if there was one
                 if (txPolicy instanceof BeanTransactionPolicy beanTxEnv) {
                     // Resume previous Bean transaction if there was one
-                    final SuspendedTransaction suspendedTransaction = instance.getBeanTransaction();
+                    final SuspendedTransaction suspendedTransaction = instance.takeBeanTransaction();
                     if (suspendedTransaction != null) {
-                        instance.setBeanTransaction(null);
                         beanTxEnv.resumeUserTransaction(suspendedTransaction);
                     }
                 }
@@ -642,7 +649,10 @@ public class StatefulContainer implements RpcContainer {
                         callContext.setCurrentOperation(Operation.REMOVE);
                     }
 
-                    discardInstance(primKey, instance);
+                    // a remove that did not get the instance, e.g. because another call holds it, removes nothing
+                    if (instance != null) {
+                        discardInstance(primKey, instance);
+                    }
                 }
 
                 // un register EntityManager
@@ -698,9 +708,8 @@ public class StatefulContainer implements RpcContainer {
 
                 // Resume previous Bean transaction if there was one
                 if (txPolicy instanceof BeanTransactionPolicy beanTxEnv) {
-                    final SuspendedTransaction suspendedTransaction = instance.getBeanTransaction();
+                    final SuspendedTransaction suspendedTransaction = instance.takeBeanTransaction();
                     if (suspendedTransaction != null) {
-                        instance.setBeanTransaction(null);
                         beanTxEnv.resumeUserTransaction(suspendedTransaction);
                     }
                 }
@@ -782,6 +791,10 @@ public class StatefulContainer implements RpcContainer {
                 // remember instance until it is returned to the cache
                 checkedOutInstances.put(primaryKey, instance);
             }
+
+            // Reserve the checked-out instance before waiting for its lock.  A transaction
+            // completion must not return it to the cache while another call is waiting.
+            instance.startInvocation();
         }
 
         final Duration accessTimeout = getAccessTimeout(instance.beanContext, callMethod);
@@ -800,16 +813,27 @@ public class StatefulContainer implements RpcContainer {
             try {
                 lockAcquired = currLock.tryLock(accessTimeout.getTime(), accessTimeout.getUnit());
             } catch (final InterruptedException e) {
+                endInvocation(instance);
                 throw new ApplicationException("Unable to get lock.", e);
             }
         }
         // Did we acquire the lock to the current execution?
         if (!lockAcquired) {
+            endInvocation(instance);
             throw new ApplicationException(new ConcurrentAccessTimeoutException("Unable to get lock."));
+        }
+
+        // a call that waited for the lock must not run on an instance the previous call removed or discarded
+        if (instance.isDiscarded()) {
+            instance.releaseLock();
+            endInvocation(instance);
+            throw new InvalidateReferenceException(new NoSuchObjectException("Not Found"));
         }
 
         if (instance.getTransaction() != null) {
             if (!instance.getTransaction().equals(currentTransaction) && !instance.getLock().tryLock()) {
+                instance.releaseLock();
+                endInvocation(instance);
                 throw new ApplicationException(new RemoteException("Instance is in a transaction and cannot be invoked outside that transaction.  See EJB 3.0 Section 4.4.4"));
             }
         } else {
@@ -845,9 +869,16 @@ public class StatefulContainer implements RpcContainer {
         return currentTransaction;
     }
 
-    private void releaseInstance(final Instance instance) {
-        // Don't pool if the bean has been undeployed
-        if (instance.beanContext.isDestroyed()) {
+    private synchronized void releaseInstance(final Instance instance) {
+        // Coordinate the release decision with lookup and invocation reservation, so a caller can
+        // not reserve the checked-out instance after this method decides to return it to the cache.
+        // Don't pool if the bean has been undeployed or the instance is gone
+        if (instance.beanContext.isDestroyed() || instance.isDiscarded()) {
+            return;
+        }
+
+        // the bean completed a transaction during a call, the call releases the instance once it ended
+        if (instance.deferRelease()) {
             return;
         }
 
@@ -855,13 +886,27 @@ public class StatefulContainer implements RpcContainer {
         instance.setInUse(false);
 
         if (instance.getTransaction() == null && isPassivable(instance.beanContext) && null == instance.getBeanTransaction()) {
-            synchronized (instance.primaryKey) {
-                // return to cache
-                cache.checkIn(instance.primaryKey);
+            // return to cache
+            cache.checkIn(instance.primaryKey);
 
-                // no longer checked out
-                checkedOutInstances.remove(instance.primaryKey);
-            }
+            // no longer checked out
+            checkedOutInstances.remove(instance.primaryKey);
+        }
+    }
+
+    private void releaseDeferredInstance(final Instance instance) {
+        // the caller's transaction and the instance lock are handled after this, whatever happens here
+        try {
+            releaseInstance(instance);
+        } catch (final RuntimeException e) {
+            logger.error("Unable to release the stateful session bean instance " + instance.primaryKey + ", discarding it", e);
+            discardInstance(instance.primaryKey, instance);
+        }
+    }
+
+    private void endInvocation(final Instance instance) {
+        if (instance.endInvocation()) {
+            releaseDeferredInstance(instance);
         }
     }
 
@@ -882,9 +927,17 @@ public class StatefulContainer implements RpcContainer {
             if (isPassivable(i.beanContext)) {
                 cache.remove(primaryKey);
             }
+            destroyBeanTransaction(i.discard());
             if (null != i.creationalContext) {
                 i.creationalContext.release();
             }
+        }
+    }
+
+    private void destroyBeanTransaction(final SuspendedTransaction suspendedTransaction) {
+        // no later call can resume the transaction of an instance that is gone
+        if (suspendedTransaction != null) {
+            suspendedTransaction.destroy();
         }
     }
 
@@ -919,12 +972,13 @@ public class StatefulContainer implements RpcContainer {
                 } catch (final SystemException e) {
                     EjbTransactionUtil.handleSystemException(txPolicy, e, callContext);
                 } finally {
-                    instance.setBeanTransaction(suspendedTransaction);
+                    destroyBeanTransaction(instance.keepBeanTransaction(suspendedTransaction));
                 }
             }
         } finally {
             if (instance != null) {
                 instance.setInUse(false);
+                endInvocation(instance);
             }
             EjbTransactionUtil.afterInvoke(txPolicy, callContext);
             if (instance != null) {
@@ -1283,6 +1337,8 @@ public class StatefulContainer implements RpcContainer {
             } finally {
                 logger.info("Removing the timed-out stateful session bean instance " + instance.primaryKey);
                 ThreadContext.exit(oldContext);
+                // no call can resume the bean-managed transaction of a timed-out instance anymore
+                destroyBeanTransaction(instance.discard());
             }
         }
     }

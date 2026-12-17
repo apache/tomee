@@ -413,14 +413,18 @@ public abstract class EjbHomeProxyHandler extends BaseEjbProxyHandler {
             stub = null;
         }
 
+        // taken before the call, a concurrent call, e.g. one that waited for the instance this call removes,
+        // may invalidate the stub while the instance is removed; an invalidated stub has no registry id
+        final Object registryId = stub != null && stub.isValid() ? stub.getRegistryId() : null;
+
         container.invoke(deploymentID, interfaceType, interfce, method, args, primKey);
 
         /*
          * This operation takes care of invalidating all the EjbObjectProxyHanders associated with
          * the same RegistryId. See this.createProxy().
          */
-        if (stub != null) {
-            invalidateAllHandlers(stub.getRegistryId());
+        if (registryId != null) {
+            invalidateAllHandlers(registryId);
         }
         return null;
     }

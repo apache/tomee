@@ -68,9 +68,11 @@ public class ManagedObjectHandler extends EjbObjectProxyHandler {
 
     protected Object remove(final Class interfce, final Method method, final Object[] args, final Object proxy) throws Throwable {
         checkAuthorization(method);
+        // taken before the call, a concurrent call may invalidate this handler while the instance is removed
+        final Object registryId = getRegistryId();
         final Object value = container.invoke(deploymentID, interfaceType, interfce, method, args, primaryKey);
 
-        invalidateAllHandlers(getRegistryId());
+        invalidateAllHandlersAfterRemove(registryId);
         return value;
     }
 

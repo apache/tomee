@@ -272,6 +272,13 @@ public class ManagedContainer implements RpcContainer {
         bean.setContainer(null);
         bean.setContainerData(null);
 
+        // instances kept checked out, e.g. for a bean-managed transaction left open, never go back to the cache
+        for (final Instance instance : checkedOutInstances.values()) {
+            if (bean == instance.beanContext && checkedOutInstances.remove(instance.primaryKey, instance)) {
+                destroyBeanTransaction(instance.discard());
+            }
+        }
+
         cache.removeAll(new CacheFilter<Instance>() {
             @Override
             public boolean matches(final Instance instance) {
@@ -401,6 +408,7 @@ public class ManagedContainer implements RpcContainer {
 
                 // instance starts checked-out
                 checkedOutInstances.put(primaryKey, instance);
+                instance.startInvocation();
 
                 // Register for synchronization callbacks
                 registerSessionSynchronization(instance, createContext);
@@ -487,9 +495,8 @@ public class ManagedContainer implements RpcContainer {
                 // Resume previous Bean transaction if there was one
                 if (txPolicy instanceof BeanTransactionPolicy beanTxEnv) {
                     // Resume previous Bean transaction if there was one
-                    final SuspendedTransaction suspendedTransaction = instance.getBeanTransaction();
+                    final SuspendedTransaction suspendedTransaction = instance.takeBeanTransaction();
                     if (suspendedTransaction != null) {
-                        instance.setBeanTransaction(null);
                         beanTxEnv.resumeUserTransaction(suspendedTransaction);
                     }
                 }
@@ -539,7 +546,8 @@ public class ManagedContainer implements RpcContainer {
                     }
                 }
             } finally {
-                if (!retain) {
+                // a remove that did not get the instance, e.g. because another call uses it, removes nothing
+                if (!retain && instance != null) {
                     try {
                         callContext.setCurrentOperation(Operation.PRE_DESTROY);
                         final List<InterceptorData> callbackInterceptors = beanContext.getCallbackInterceptors();
@@ -587,9 +595,8 @@ public class ManagedContainer implements RpcContainer {
 
                 // Resume previous Bean transaction if there was one
                 if (txPolicy instanceof BeanTransactionPolicy beanTxEnv) {
-                    final SuspendedTransaction suspendedTransaction = instance.getBeanTransaction();
+                    final SuspendedTransaction suspendedTransaction = instance.takeBeanTransaction();
                     if (suspendedTransaction != null) {
-                        instance.setBeanTransaction(null);
                         beanTxEnv.resumeUserTransaction(suspendedTransaction);
                     }
                 }
@@ -653,6 +660,11 @@ public class ManagedContainer implements RpcContainer {
 
         synchronized (this) {
 
+            // the instance was removed or discarded since it was looked up
+            if (instance.isDiscarded()) {
+                throw new InvalidateReferenceException(new NoSuchObjectException("Not Found"));
+            }
+
             if (instance.isInUse()) {
                 // the bean is already being invoked; the only reentrant/concurrent operations allowed are Session synchronization callbacks
                 final Operation currentOperation = callContext.getCurrentOperation();
@@ -671,6 +683,7 @@ public class ManagedContainer implements RpcContainer {
 
             // Mark the instance in use so we can detect reentrant calls
             instance.setInUse(true);
+            instance.startInvocation();
 
             return instance;
         }
@@ -688,25 +701,37 @@ public class ManagedContainer implements RpcContainer {
     }
 
     private void releaseInstance(final Instance instance) {
-        // Don't pool if the bean has been undeployed
-        if (instance.beanContext.isDestroyed()) {
+        // Don't pool if the bean has been undeployed or the instance is gone
+        if (instance.beanContext.isDestroyed() || instance.isDiscarded()) {
             return;
         }
 
-        // verify the instance is not associated with a bean-managed transaction
-        if (instance.getBeanTransaction() != null) {
-            throw new IllegalStateException("Instance has an active bean-managed transaction");
+        // the bean completed a transaction during a call, the call releases the instance once it ended
+        if (instance.deferRelease()) {
+            return;
         }
 
         // no longer in use
         instance.setInUse(false);
 
-        if (instance.getTransaction() == null) {
+        // an instance still associated with a bean-managed transaction stays checked out, so the
+        // next call can resume that transaction, as the stateful container does
+        if (instance.getTransaction() == null && instance.getBeanTransaction() == null) {
             // return to cache
             cache.checkIn(instance.primaryKey);
 
             // no longer checked out
             checkedOutInstances.remove(instance.primaryKey);
+        }
+    }
+
+    private void releaseDeferredInstance(final Instance instance, final ThreadContext callContext) {
+        // the caller's transaction is resumed after this, whatever happens here
+        try {
+            releaseInstance(instance);
+        } catch (final RuntimeException e) {
+            logger.error("Unable to release the managed bean instance " + instance.primaryKey + ", discarding it", e);
+            discardInstance(callContext);
         }
     }
 
@@ -716,10 +741,23 @@ public class ManagedContainer implements RpcContainer {
             return;
         }
 
-        final Instance instance = checkedOutInstances.remove(primaryKey);
-        cache.remove(primaryKey);
+        final Instance checkedOut = checkedOutInstances.remove(primaryKey);
+        final Instance cached = cache.remove(primaryKey);
+        final Instance instance = checkedOut != null ? checkedOut : cached;
+        if (instance == null) {
+            return;
+        }
+
+        destroyBeanTransaction(instance.discard());
         if (instance.creationalContext != null) {
             instance.creationalContext.release();
+        }
+    }
+
+    private void destroyBeanTransaction(final SuspendedTransaction suspendedTransaction) {
+        // no later call can resume the transaction of an instance that is gone
+        if (suspendedTransaction != null) {
+            suspendedTransaction.destroy();
         }
     }
 
@@ -757,12 +795,15 @@ public class ManagedContainer implements RpcContainer {
                 } catch (final SystemException e) {
                     EjbTransactionUtil.handleSystemException(txPolicy, e, callContext);
                 } finally {
-                    instance.setBeanTransaction(suspendedTransaction);
+                    destroyBeanTransaction(instance.keepBeanTransaction(suspendedTransaction));
                 }
             }
         } finally {
             if (instance != null) {
                 instance.setInUse(false);
+                if (instance.endInvocation()) {
+                    releaseDeferredInstance(instance, callContext);
+                }
             }
             EjbTransactionUtil.afterInvoke(txPolicy, callContext);
         }
