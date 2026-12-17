@@ -321,7 +321,7 @@ public class ReloadableEntityManagerFactory implements EntityManagerFactory, Ser
 
     @Override
     public SchemaManager getSchemaManager() {
-        return null;
+        return delegate().getSchemaManager();
     }
 
     public EntityManagerFactory getDelegate() {

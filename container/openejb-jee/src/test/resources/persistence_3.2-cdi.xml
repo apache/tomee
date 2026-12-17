@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Licensed to the Apache Software Foundation (ASF) under one or more
+    contributor license agreements.  See the NOTICE file distributed with
+    this work for additional information regarding copyright ownership.
+    The ASF licenses this file to You under the Apache License, Version 2.0
+    (the "License"); you may not use this file except in compliance with
+    the License.  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+-->
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence https://jakarta.ee/xml/ns/persistence/persistence_3_2.xsd"
+             version="3.2">
+  <persistence-unit name="plain" transaction-type="JTA">
+    <description>Jakarta Persistence 3.2 qualifier and scope elements</description>
+    <qualifier>org.example.FirstQualifier</qualifier>
+    <qualifier>org.example.SecondQualifier</qualifier>
+    <scope>jakarta.enterprise.context.RequestScoped</scope>
+    <jta-data-source>jdbc/DB1</jta-data-source>
+    <class>org.example.Order</class>
+  </persistence-unit>
+  <persistence-unit name="extension" xmlns:cdi="https://jakarta.ee/xml/ns/persistence-cdi">
+    <jta-data-source>jdbc/DB1</jta-data-source>
+    <properties>
+      <property name="a" value="b"/>
+    </properties>
+    <cdi:scope>org.example.CustomScope</cdi:scope>
+    <cdi:qualifier>org.example.CustomQualifier</cdi:qualifier>
+  </persistence-unit>
+  <persistence-unit name="none">
+    <jta-data-source>jdbc/DB1</jta-data-source>
+  </persistence-unit>
+</persistence>

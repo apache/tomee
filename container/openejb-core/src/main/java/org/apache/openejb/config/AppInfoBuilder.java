@@ -691,6 +691,14 @@ class AppInfoBuilder {
                 info.jtaDataSource = persistenceUnit.getJtaDataSource();
                 info.nonJtaDataSource = persistenceUnit.getNonJtaDataSource();
 
+                for (final String qualifier : persistenceUnit.getQualifier()) {
+                    if (qualifier != null && !qualifier.isBlank()) {
+                        info.qualifiers.add(qualifier.trim());
+                    }
+                }
+                info.scope = persistenceUnit.getScope() == null || persistenceUnit.getScope().isBlank() ?
+                        null : persistenceUnit.getScope().trim();
+
                 info.jarFiles.addAll(persistenceUnit.getJarFile());
                 info.classes.addAll(persistenceUnit.getClazz());
                 info.mappingFiles.addAll(persistenceUnit.getMappingFile());

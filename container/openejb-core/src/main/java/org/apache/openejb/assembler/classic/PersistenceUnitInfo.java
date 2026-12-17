@@ -27,6 +27,8 @@ public class PersistenceUnitInfo extends InfoObject {
     public String id;
     public String name;
     public String provider;
+    public final List<String> qualifiers = new ArrayList<>(); // persistence.xml <qualifier> (JPA 3.2 CDI integration)
+    public String scope; // persistence.xml <scope> (JPA 3.2 CDI integration)
     public String transactionType;
     public String jtaDataSource;
     public String nonJtaDataSource;

@@ -81,6 +81,13 @@ import java.util.Set;
 public class OpenEJBLifecycle implements ContainerLifecycle {
     public static final ThreadLocal<AppInfo> CURRENT_APP_INFO = new ThreadLocal<>();
 
+    /**
+     * The CDI container being deployed, set with {@link #CURRENT_APP_INFO}: the web modules of an
+     * application share its class loader in embedded mode, so
+     * {@link WebBeansContext#currentInstance()} can give the application's container instead.
+     */
+    public static final ThreadLocal<WebBeansContext> CURRENT_WEB_BEANS_CONTEXT = new ThreadLocal<>();
+
     //Logger instance
     private static final Logger logger = Logger.getInstance(LogCategory.OPENEJB_CDI, OpenEJBLifecycle.class);
 
@@ -189,6 +196,7 @@ public class OpenEJBLifecycle implements ContainerLifecycle {
 
                 // just to let us write custom CDI Extension using our internals easily
                 CURRENT_APP_INFO.set(stuff.getAppInfo());
+                CURRENT_WEB_BEANS_CONTEXT.set(webBeansContext);
 
                 addInternalBeans(); // before next event which can register custom beans (JAX-RS)
                 SystemInstance.get().fireEvent(new WebBeansContextBeforeDeploy(webBeansContext));
@@ -201,6 +209,7 @@ public class OpenEJBLifecycle implements ContainerLifecycle {
                 throw new OpenEJBRuntimeException(e1);
             } finally {
                 CURRENT_APP_INFO.remove();
+                CURRENT_WEB_BEANS_CONTEXT.remove();
             }
 
             final Collection<Class<?>> ejbs = new ArrayList<>(stuff.getBeanContexts().size());

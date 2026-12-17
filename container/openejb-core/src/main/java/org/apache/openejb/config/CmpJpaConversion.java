@@ -246,6 +246,9 @@ class CmpJpaConversion implements DynamicDeployer {
             }
             // properties.setProperty("openjpa.DataCache", "false");
             properties.setProperty("openjpa.Log", "DefaultLevel=INFO");
+            // internal unit of the CMP container, not one the application declared: no CDI beans
+            // (PersistenceCDIExtension.ACTIVATION_PROPERTY)
+            properties.setProperty("tomee.jpa.cdi.beans", "false");
             persistenceUnit.setProperties(properties);
 
             final Persistence persistence = new Persistence();

@@ -22,6 +22,7 @@ import junit.framework.TestCase;
 import org.apache.openejb.jee.JAXBContextFactory;
 import org.apache.openejb.jee.jpa.unit.JaxbPersistenceFactory;
 import org.apache.openejb.jee.jpa.unit.Persistence;
+import org.apache.openejb.jee.jpa.unit.PersistenceUnit;
 import org.custommonkey.xmlunit.Diff;
 import org.custommonkey.xmlunit.ElementNameAndAttributeQualifier;
 
@@ -36,6 +37,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * @version $Revision$ $Date$
@@ -131,6 +134,29 @@ public class PersistenceXmlTest extends TestCase {
             System.out.println("unmarshalled " + element);
         }
 
+    }
+
+    public void testPersistence32QualifierAndScope() throws Exception {
+        final Persistence persistence;
+        try (InputStream in = getClass().getClassLoader().getResource("persistence_3.2-cdi.xml").openStream()) {
+            persistence = JaxbPersistenceFactory.getPersistence(Persistence.class, in);
+        }
+        assertEquals(3, persistence.getPersistenceUnit().size());
+
+        final PersistenceUnit plain = persistence.getPersistenceUnit().get(0);
+        assertEquals(Arrays.asList("org.example.FirstQualifier", "org.example.SecondQualifier"), plain.getQualifier());
+        assertEquals("jakarta.enterprise.context.RequestScoped", plain.getScope());
+        assertEquals("jdbc/DB1", plain.getJtaDataSource());
+
+        // the persistence-cdi extension namespace of the Jakarta EE Platform specification
+        final PersistenceUnit extension = persistence.getPersistenceUnit().get(1);
+        assertEquals(Collections.singletonList("org.example.CustomQualifier"), extension.getQualifier());
+        assertEquals("org.example.CustomScope", extension.getScope());
+        assertEquals("b", extension.getProperty("a"));
+
+        final PersistenceUnit none = persistence.getPersistenceUnit().get(2);
+        assertTrue(none.getQualifier().isEmpty());
+        assertNull(none.getScope());
     }
 
     private java.lang.String readContent(InputStream in) throws IOException {

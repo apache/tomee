@@ -34,6 +34,7 @@ import jakarta.persistence.spi.PersistenceUnitTransactionType;
 import javax.sql.CommonDataSource;
 import javax.sql.DataSource;
 import jakarta.validation.ValidatorFactory;
+import java.util.ArrayList;
 import java.util.Map;
 
 public class PersistenceBuilder {
@@ -65,6 +66,10 @@ public class PersistenceBuilder {
 
         // ClassLoader
         unitInfo.setClassLoader(classLoader);
+
+        // CDI integration (Jakarta Persistence 3.2 <qualifier>/<scope>)
+        unitInfo.setQualifierAnnotationNames(new ArrayList<>(info.qualifiers));
+        unitInfo.setScopeAnnotationName(info.scope);
 
         // Exclude Unlisted Classes
         unitInfo.setExcludeUnlistedClasses(info.excludeUnlistedClasses);
