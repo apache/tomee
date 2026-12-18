@@ -27,17 +27,20 @@ public class ThreadLocalApplication extends Application {
 
     @Override
     public Set<Class<?>> getClasses() {
-        return super.getClasses();
+        final Application application = get();
+        return application == null ? super.getClasses() : application.getClasses();
     }
 
     @Override
     public Set<Object> getSingletons() {
-        return super.getSingletons();
+        final Application application = get();
+        return application == null ? super.getSingletons() : application.getSingletons();
     }
 
     @Override
     public Map<String, Object> getProperties() {
-        return super.getProperties();
+        final Application application = get();
+        return application == null ? super.getProperties() : application.getProperties();
     }
 
     public Application get() {

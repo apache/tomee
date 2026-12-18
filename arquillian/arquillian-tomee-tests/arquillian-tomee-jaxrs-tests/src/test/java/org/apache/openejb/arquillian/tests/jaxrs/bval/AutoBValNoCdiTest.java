@@ -83,8 +83,8 @@ public class AutoBValNoCdiTest {
     public void outFailing() {
         final Payload payload = new Payload();
         payload.setName("empty");
-        assertEquals(
-                Response.Status.BAD_REQUEST.getStatusCode(), // thanks to the mapper
+        assertEquals( // an invalid return value is a server error, see "Default Validation Mapper" in Jakarta RESTful Web Services
+                Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(),
                 ClientBuilder.newClient().target(base.toExternalForm()).path("test").request(MediaType.APPLICATION_JSON_TYPE)
                         .post(Entity.entity(payload, MediaType.APPLICATION_JSON_TYPE)).getStatus());
     }

@@ -19,6 +19,7 @@ package org.apache.openejb.server.cxf.rs;
 import org.apache.cxf.Bus;
 import org.apache.cxf.BusException;
 import org.apache.cxf.common.logging.LogUtils;
+import org.apache.cxf.common.util.ClassHelper;
 import org.apache.cxf.endpoint.Endpoint;
 import org.apache.cxf.endpoint.EndpointException;
 import org.apache.cxf.endpoint.ManagedEndpoint;
@@ -40,11 +41,11 @@ import org.apache.cxf.jaxrs.provider.ServerProviderFactory;
 import org.apache.cxf.jaxrs.sse.SseContextProvider;
 import org.apache.cxf.jaxrs.utils.AnnotationUtils;
 import org.apache.cxf.jaxrs.utils.HttpUtils;
-import org.apache.cxf.jaxrs.utils.JAXRSUtils;
 import org.apache.cxf.jaxrs.utils.ResourceUtils;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationInInterceptor;
 import org.apache.cxf.jaxrs.validation.JAXRSBeanValidationOutInterceptor;
 import org.apache.cxf.jaxrs.validation.ValidationExceptionMapper;
+import org.apache.cxf.message.Exchange;
 import org.apache.cxf.message.Message;
 import org.apache.cxf.service.invoker.Invoker;
 import org.apache.cxf.transport.DestinationFactory;
@@ -53,7 +54,6 @@ import org.apache.cxf.validation.BeanValidationFeature;
 import org.apache.cxf.validation.BeanValidationInInterceptor;
 import org.apache.cxf.validation.BeanValidationOutInterceptor;
 import org.apache.cxf.validation.BeanValidationProvider;
-import org.apache.cxf.validation.ResponseConstraintViolationException;
 import org.apache.johnzon.jaxrs.WadlDocumentMessageBodyWriter;
 import org.apache.openejb.AppContext;
 import org.apache.openejb.BeanContext;
@@ -93,6 +93,8 @@ import org.apache.openejb.util.reflection.Reflections;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.container.BeanManagerImpl;
 import org.apache.webbeans.context.creational.CreationalContextImpl;
+import org.apache.webbeans.proxy.NormalScopeProxyFactory;
+import org.apache.webbeans.proxy.OwbNormalScopeProxy;
 
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.spi.CreationalContext;
@@ -102,11 +104,17 @@ import jakarta.inject.Singleton;
 import javax.management.ObjectName;
 import javax.management.openmbean.TabularData;
 import javax.naming.Context;
+import jakarta.servlet.ServletConfig;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import jakarta.validation.executable.ExecutableType;
+import jakarta.validation.executable.ValidateOnExecution;
 import jakarta.validation.metadata.MethodDescriptor;
 import jakarta.ws.rs.ConstrainedTo;
 import jakarta.ws.rs.ApplicationPath;
@@ -123,7 +131,6 @@ import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.MessageBodyReader;
 import jakarta.ws.rs.ext.MessageBodyWriter;
 import jakarta.ws.rs.ext.ParamConverterProvider;
-import jakarta.ws.rs.ext.Provider;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
@@ -135,6 +142,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -143,6 +152,7 @@ import java.util.Map;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -185,6 +195,12 @@ public class CxfRsHttpListener implements RsHttpListener {
 
     private String pattern;
 
+    // the JAX-RS servlet is a filter in TomEE, so @Context ServletConfig is the one of the application "servlet"
+    private String servletName = Application.class.getName();
+    private String declaredServletName; // the servlet of the application in web.xml if any
+    private Map<String, String> servletInitParameters = Collections.emptyMap();
+    private volatile ServletConfig servletConfig;
+
     public CxfRsHttpListener(final DestinationFactory destinationFactory, final String star, final CxfRSService cxfRSService) {
         transportFactory = destinationFactory;
         wildcard = star;
@@ -215,10 +231,36 @@ public class CxfRsHttpListener implements RsHttpListener {
         final ClassLoader oldLoader = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(CxfUtil.initBusLoader());
         try {
-            destination.invoke(null, httpRequest.getServletContext(), httpRequest, httpResponse);
+            destination.invoke(servletConfig(httpRequest.getServletContext()), httpRequest.getServletContext(), httpRequest, httpResponse);
         } finally {
             CxfUtil.clearBusLoader(oldLoader);
         }
+    }
+
+    private ServletConfig servletConfig(final ServletContext servletContext) {
+        ServletConfig config = servletConfig;
+        if (config == null || config.getServletContext() != servletContext) {
+            config = new ApplicationServletConfig(declaredServletName != null ? declaredServletName : servletName,
+                    servletInitParameters, servletContext);
+            servletConfig = config;
+        }
+        return config;
+    }
+
+    @Override
+    public void setServletConfiguration(final String name, final Map<String, String> initParameters) {
+        declaredServletName = name;
+        servletInitParameters = Collections.unmodifiableMap(new HashMap<>(initParameters));
+        servletConfig = null;
+    }
+
+    /**
+     * Without a servlet declared in web.xml the servlet name of an application is the name of its
+     * {@link Application} subclass, see "Servlet" in the "Applications" chapter of Jakarta RESTful Web Services.
+     */
+    private String servletName(final Application application) {
+        final Application original = application instanceof InternalApplication internalApplication ? internalApplication.getOriginal() : application;
+        return original == null ? Application.class.getName() : realClass(original.getClass()).getName();
     }
 
     public InputStream findStaticContent(final HttpServletRequest request, final String[] welcomeFiles) throws ServletException {
@@ -352,9 +394,7 @@ public class CxfRsHttpListener implements RsHttpListener {
             if (application != null) {
                 factory.setApplication(application);
             }
-            if (invoker != null) {
-                factory.setInvoker(invoker);
-            }
+            factory.setInvoker(invoker != null ? invoker : new PojoInvoker());
             if (serviceBean != null) {
                 factory.setServiceBean(serviceBean);
             } else {
@@ -547,6 +587,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                                   final Collection<Injection> injections, final Context context, final WebBeansContext owbCtx,
                                   final ServiceConfiguration serviceConfiguration) {
         this.containerResources = containerResources;
+        this.servletName = servletName(application);
 
         final ClassLoader oldLoader = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(CxfUtil.initBusLoader());
@@ -1086,72 +1127,147 @@ public class CxfRsHttpListener implements RsHttpListener {
                                   final WebBeansContext ctx, final Application application) {
         CxfUtil.configureEndpoint(factory, serviceConfiguration, CXF_JAXRS_PREFIX);
 
-        boolean enforceCxfBvalMapper = false;
-        if (ctx == null || !ctx.getBeanManagerImpl().isInUse()) { // activate bval
-            boolean bvalActive = Boolean.parseBoolean(
-                    SystemInstance.get().getProperty("openejb.cxf.rs.bval.active",
-                            serviceConfiguration.getProperties().getProperty(CXF_JAXRS_PREFIX + "bval.active", "true")));
-            if (factory.getFeatures() == null && bvalActive) {
-                factory.setFeatures(new ArrayList<>());
-            } else if (bvalActive) { // check we should activate it and user didn't configure it
-                for (final Feature f : factory.getFeatures()) {
-                    if (BeanValidationFeature.class.isInstance(f)) {
-                        bvalActive = false;
-                        break;
-                    }
-                }
-                for (final Interceptor<?> i : factory.getInInterceptors()) {
-                    if (BeanValidationInInterceptor.class.isInstance(i)) {
-                        bvalActive = false;
-                        break;
-                    }
-                }
-                for (final Interceptor<?> i : factory.getOutInterceptors()) {
-                    if (BeanValidationOutInterceptor.class.isInstance(i)) {
-                        bvalActive = false;
-                        break;
-                    }
+        // CDI can take care of executable validation, but the resource instance still needs validation.
+        boolean bvalActive = Boolean.parseBoolean(
+                SystemInstance.get().getProperty("openejb.cxf.rs.bval.active",
+                        serviceConfiguration.getProperties().getProperty(CXF_JAXRS_PREFIX + "bval.active", "true")));
+        if (factory.getFeatures() == null && bvalActive) {
+            factory.setFeatures(new ArrayList<>());
+        } else if (bvalActive) { // check we should activate it and user didn't configure it
+            for (final Feature f : factory.getFeatures()) {
+                if (BeanValidationFeature.class.isInstance(f)) {
+                    bvalActive = false;
+                    break;
                 }
             }
-            if (bvalActive) { // bval doesn't need the actual instance so faking it to avoid to lookup the bean
-                final BeanValidationProvider provider = new BeanValidationProvider(); // todo: close the factory
-                ValidatorFactory validatorFactory = Validation.buildDefaultValidatorFactory();
-                final Validator validator = validatorFactory.getValidator();
+            for (final Interceptor<?> i : factory.getInInterceptors()) {
+                if (BeanValidationInInterceptor.class.isInstance(i)) {
+                    bvalActive = false;
+                    break;
+                }
+            }
+            for (final Interceptor<?> i : factory.getOutInterceptors()) {
+                if (BeanValidationOutInterceptor.class.isInstance(i)) {
+                    bvalActive = false;
+                    break;
+                }
+            }
+        }
+        if (bvalActive) { // bval doesn't need the actual instance so faking it to avoid to lookup the bean
+            final BeanValidationProvider provider = new BeanValidationProvider(); // todo: close the factory
+            ValidatorFactory validatorFactory = Validation.buildDefaultValidatorFactory();
+            final Validator validator = validatorFactory.getValidator();
+            // resource methods shaped like getters are not properties of the resource to read during its validation
+            final Validator resourceValidator = validatorFactory.usingContext()
+                    .traversableResolver(new ResourceMethodTraversableResolver(validatorFactory.getTraversableResolver()))
+                    .getValidator();
 
-                final BeanValidationInInterceptor in = new JAXRSBeanValidationInInterceptor() {
-                    @Override
-                    protected Object getServiceObject(final Message message) {
-                        return CxfRsHttpListener.this.getServiceObject(message);
+            final BeanValidationInInterceptor in = new JAXRSBeanValidationInInterceptor() {
+                @Override
+                protected Object getServiceObject(final Message message) {
+                    return CxfRsHttpListener.this.getServiceObject(message);
+                }
+
+                @Override
+                public void handleMessage(final Message message) {
+                    final Method method = getServiceMethod(message);
+                    if (method == null || !isExecutableValidationDisabled(method)) {
+                        super.handleMessage(message);
+                        return;
                     }
-                };
-                in.setProvider(provider);
-                in.setServiceObject(FAKE_SERVICE_OBJECT);
-                factory.getInInterceptors().add(in);
 
-                final BeanValidationOutInterceptor out = new JAXRSBeanValidationOutInterceptor() {
-                    @Override
-                    protected Object getServiceObject(final Message message) {
-                        return CxfRsHttpListener.this.getServiceObject(message);
+                    // CXF skips handleValidation for @ValidateOnExecution(type = NONE), but that annotation only
+                    // turns off the validation of the parameters and the return value, not the resource instance.
+                    final Object resourceInstance = getServiceObject(message);
+                    if (resourceInstance != null && !isEjbResource(message)) {
+                        message.getExchange().put(PojoInvoker.RequestValidation.class,
+                                () -> validateResource(resourceValidator, resourceInstance));
+                    }
+                }
+
+                @Override
+                protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
+                    if (isEjbResource(message)) { // the EJB proxy does not carry the state of the bean
+                        super.handleValidation(message, resourceInstance, method, arguments);
+                        return;
                     }
 
-                    @Override
-                    protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                        final MethodDescriptor constraintsForMethod = validator.getConstraintsForClass(resourceInstance.getClass())
-                                .getConstraintsForMethod(method.getName(), method.getParameterTypes());
-
-                        if (constraintsForMethod != null && constraintsForMethod.hasConstrainedReturnValue()) {
+                    // CXF injects fields in JAXRSInvoker, after PRE_INVOKE. Jakarta REST 4.0 section 7.6 orders
+                    // resource validation after injection and before method parameter validation.
+                    message.getExchange().put(PojoInvoker.RequestValidation.class, () -> {
+                        validateResource(resourceValidator, resourceInstance);
+                        if (!isValidatedByCdi(message)) {
                             super.handleValidation(message, resourceInstance, method, arguments);
                         }
-                    }
-                };
-                out.setEnforceOnlyBeanConstraints(true);
-                out.setProvider(provider);
-                out.setServiceObject(FAKE_SERVICE_OBJECT);
-                factory.getOutInterceptors().add(out);
+                    });
+                }
+            };
+            in.setProvider(provider);
+            in.setServiceObject(FAKE_SERVICE_OBJECT);
+            factory.getInInterceptors().add(in);
 
-                // and add a mapper to get back a 400 like for bval
-                enforceCxfBvalMapper = true;
-            }
+            final BeanValidationOutInterceptor out = new JAXRSBeanValidationOutInterceptor() {
+                @Override
+                protected Object getServiceObject(final Message message) {
+                    return CxfRsHttpListener.this.getServiceObject(message);
+                }
+
+                @Override
+                public void handleMessage(final Message message) {
+                    // checked before the resource instance is looked up again, its creation may be what failed
+                    if (isInvocationResult(message)) {
+                        super.handleMessage(message);
+                    }
+                }
+
+                @Override
+                protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
+                    if (arguments.size() != 1) {
+                        return;
+                    }
+
+                    final MethodDescriptor constraintsForMethod = validator.getConstraintsForClass(resourceInstance.getClass())
+                            .getConstraintsForMethod(method.getName(), method.getParameterTypes());
+                    if (constraintsForMethod == null || !constraintsForMethod.hasConstrainedReturnValue()) {
+                        return;
+                    }
+
+                    // the constraints on the return value of an asynchronous method apply to its CompletionStage, not
+                    // to the value the stage completed with. @Valid still cascades to that value, as to a Response entity.
+                    if (CompletionStage.class.isAssignableFrom(method.getReturnType())) {
+                        final Object value = arguments.get(0) instanceof Response result ? result.getEntity() : arguments.get(0);
+                        if (constraintsForMethod.getReturnValueDescriptor().isCascaded() && value != null) {
+                            provider.validateReturnValue(value);
+                        }
+                        return;
+                    }
+
+                    final boolean validatedByCdi = isValidatedByCdi(message);
+                    final Response response = arguments.get(0) instanceof Response result && Response.class.isAssignableFrom(method.getReturnType())
+                            ? result : null;
+                    if (validatedByCdi && response == null) {
+                        return;
+                    }
+
+                    // CXF unwraps Response before executable validation. The method's declared
+                    // return type applies to the wrapper, while @Valid also cascades to its entity.
+                    if (response == null) {
+                        super.handleValidation(message, resourceInstance, method, arguments);
+                        return;
+                    }
+                    if (!validatedByCdi) {
+                        provider.validateReturnValue(resourceInstance, method, response);
+                    }
+                    if (constraintsForMethod.getReturnValueDescriptor().isCascaded() && response.hasEntity()) {
+                        provider.validateReturnValue(response.getEntity());
+                    }
+                }
+            };
+            // the return value constraints of the method, the entity class constraints only apply with @Valid
+            out.setEnforceOnlyBeanConstraints(false);
+            out.setProvider(provider);
+            out.setServiceObject(FAKE_SERVICE_OBJECT);
+            factory.getOutInterceptors().add(out);
         }
 
         final Collection<ServiceInfo> services = serviceConfiguration.getAvailableServices();
@@ -1230,11 +1346,6 @@ public class CxfRsHttpListener implements RsHttpListener {
 
         if (!ignoreAutoProviders) {
             addMandatoryProviders(providers, serviceConfiguration);
-            if (enforceCxfBvalMapper) {
-                if (!shouldSkipProvider(CxfResponseValidationExceptionMapper.class.getName())) {
-                    providers.add(new CxfResponseValidationExceptionMapper());
-                }
-            }
         }
 
         SystemInstance.get().fireEvent(new ExtensionProviderRegistration(
@@ -1331,6 +1442,55 @@ public class CxfRsHttpListener implements RsHttpListener {
                 ;
     }
 
+    /**
+     * A resource that is a CDI bean intercepted by the CDI validation interceptor is validated on invocation already.
+     */
+    private boolean isValidatedByCdi(final Message message) {
+        final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
+        if (ori == null || !ori.getClassResourceInfo().isRoot()) {
+            return false;
+        }
+        return ori.getClassResourceInfo().getResourceProvider() instanceof CdiResourceProvider provider && provider.isValidatedByCdi();
+    }
+
+    /**
+     * The state of a normal-scoped resource lives in its contextual instance, not in the client proxy CXF gets.
+     */
+    private Object contextualInstance(final Object resourceInstance) {
+        final Object instance = resourceInstance instanceof OwbNormalScopeProxy
+                ? NormalScopeProxyFactory.unwrapInstance(resourceInstance) : resourceInstance;
+        return ClassHelper.getRealObject(instance);
+    }
+
+    private void validateResource(final Validator validator, final Object resourceInstance) {
+        final Set<ConstraintViolation<Object>> violations = validator.validate(contextualInstance(resourceInstance));
+        if (!violations.isEmpty()) {
+            throw new ConstraintViolationException(violations);
+        }
+    }
+
+    private boolean isExecutableValidationDisabled(final Method method) {
+        final ValidateOnExecution validateOnExecution = method.getAnnotation(ValidateOnExecution.class);
+        return validateOnExecution != null && validateOnExecution.type().length == 1
+                && validateOnExecution.type()[0] == ExecutableType.NONE;
+    }
+
+    /**
+     * Only a value the resource method returned is validated against its return value constraints. A response
+     * set by a filter calling {@code abortWith}, or mapped from an exception thrown while the resource instance
+     * is created or validated, by the method itself or by an asynchronous result, is not.
+     */
+    private boolean isInvocationResult(final Message message) {
+        final Exchange exchange = message.getExchange();
+        final CompletedInvocation invocation = exchange.get(CompletedInvocation.class);
+        return invocation != null && invocation.isResultOf(exchange);
+    }
+
+    private boolean isEjbResource(final Message message) {
+        final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
+        return ori != null && ori.getClassResourceInfo().isRoot() && ori.getClassResourceInfo().getResourceProvider() instanceof NoopResourceProvider;
+    }
+
     private Object getServiceObject(final Message message) {
         final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
         if (ori == null) {
@@ -1345,6 +1505,39 @@ public class CxfRsHttpListener implements RsHttpListener {
         }
         final Object o = message.getExchange().get(CdiResourceProvider.INSTANCE_KEY);
         return o != null || !OpenEJBPerRequestPojoResourceProvider.class.isInstance(resourceProvider) ? o : resourceProvider.getInstance(message);
+    }
+
+    private static final class ApplicationServletConfig implements ServletConfig {
+        private final String servletName;
+        private final Map<String, String> initParameters;
+        private final ServletContext servletContext;
+
+        private ApplicationServletConfig(final String servletName, final Map<String, String> initParameters,
+                                         final ServletContext servletContext) {
+            this.servletName = servletName;
+            this.initParameters = initParameters;
+            this.servletContext = servletContext;
+        }
+
+        @Override
+        public String getServletName() {
+            return servletName;
+        }
+
+        @Override
+        public ServletContext getServletContext() {
+            return servletContext;
+        }
+
+        @Override
+        public String getInitParameter(final String name) {
+            return initParameters.get(name);
+        }
+
+        @Override
+        public Enumeration<String> getInitParameterNames() {
+            return Collections.enumeration(initParameters.keySet());
+        }
     }
 
     private static class OpenEJBProviderFactory implements ServiceInfos.Factory {
@@ -1479,14 +1672,6 @@ public class CxfRsHttpListener implements RsHttpListener {
         @Description("All available methods")
         public TabularData getOperations() {
             return operations;
-        }
-    }
-
-    @Provider
-    public static class CxfResponseValidationExceptionMapper implements ExceptionMapper<ResponseConstraintViolationException> {
-        @Override
-        public Response toResponse(final ResponseConstraintViolationException exception) {
-            return JAXRSUtils.toResponse(Response.Status.BAD_REQUEST);
         }
     }
 }

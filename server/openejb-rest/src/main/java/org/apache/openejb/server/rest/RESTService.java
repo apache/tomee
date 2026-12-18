@@ -47,9 +47,12 @@ import org.apache.openejb.spi.ContainerSystem;
 import org.apache.openejb.util.LogCategory;
 import org.apache.openejb.util.Logger;
 import org.apache.webbeans.config.WebBeansContext;
+import org.apache.webbeans.container.BeanManagerImpl;
 import org.apache.xbean.finder.MetaAnnotatedClass;
 
 import javax.naming.Context;
+import jakarta.enterprise.context.spi.CreationalContext;
+import jakarta.enterprise.inject.spi.Bean;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.container.ContainerRequestFilter;
@@ -171,15 +174,7 @@ public abstract class RESTService implements ServerService, SelfManaging {
 
                     try {
                         appClazz = classLoader.loadClass(app);
-
-                        application = Application.class.cast(appClazz.newInstance());
-                        if (owbCtx != null && owbCtx.getBeanManagerImpl().isInUse()) {
-                            try {
-                                webContext.inject(application);
-                            } catch (final Exception e) {
-                                // not important since not required by the spec
-                            }
-                        }
+                        application = newApplication(appClazz, webContext, owbCtx);
                     } catch (final Exception e) {
                         throw new OpenEJBRestRuntimeException("can't create class " + app, e);
                     }
@@ -327,6 +322,39 @@ public abstract class RESTService implements ServerService, SelfManaging {
         }
     }
 
+    /**
+     * Creates the instance of an {@link Application} subclass. When the subclass is a CDI managed bean the
+     * container managed instance is used, so its injections and {@code @PostConstruct} callback apply
+     * (see "Java API for RESTful Web Services", section "Context and Dependency Injection").
+     */
+    private Application newApplication(final Class<?> appClazz, final WebContext webContext, final WebBeansContext owbCtx) throws Exception {
+        if (owbCtx != null && owbCtx.getBeanManagerImpl().isInUse()) {
+            final BeanManagerImpl bm = owbCtx.getBeanManagerImpl();
+            for (final Bean<?> bean : bm.getBeans(appClazz)) {
+                if (appClazz == bean.getBeanClass()) { // the managed bean itself, not a subclass or a producer
+                    return Application.class.cast(managedInstance(bm, bean, appClazz));
+                }
+            }
+
+            final Application application = Application.class.cast(appClazz.newInstance());
+            try {
+                webContext.inject(application);
+            } catch (final Exception e) {
+                // not important since not required by the spec
+            }
+            return application;
+        }
+        return Application.class.cast(appClazz.newInstance());
+    }
+
+    private <T> Object managedInstance(final BeanManagerImpl bm, final Bean<T> bean, final Class<?> type) {
+        final CreationalContext<T> creationalContext = bm.createCreationalContext(bean);
+        if (bm.isNormalScope(bean.getScope())) { // the contextual instance, not its client proxy, since the application class is introspected
+            return bm.getContext(bean.getScope()).get(bean, creationalContext);
+        }
+        return bm.getReference(bean, type, creationalContext);
+    }
+
     public Application wrapApplication(final AppInfo appInfo, final Application application) {
 
         /*
@@ -431,14 +459,7 @@ public abstract class RESTService implements ServerService, SelfManaging {
             final Class<?> appClazz;
             try {
                 appClazz = classLoader.loadClass(app);
-                appInstance = Application.class.cast(appClazz.newInstance());
-                if (owbCtx.getBeanManagerImpl().isInUse()) {
-                    try {
-                        webContext.inject(appInstance);
-                    } catch (final Exception e) {
-                        // not important since not required by the spec
-                    }
-                }
+                appInstance = newApplication(appClazz, webContext, owbCtx);
             } catch (final Exception e) {
                 throw new OpenEJBRestRuntimeException("can't create class " + app, e);
             }
@@ -567,9 +588,52 @@ public abstract class RESTService implements ServerService, SelfManaging {
         final RsRegistry.AddressInfo address = rsRegistry.createRsHttpListener(appInfo.appId, contextRoot, listener, classLoader, nopath.substring(NOPATH_PREFIX.length() - 1), host);
 
         services.add(new DeployedService(address.complete, contextRoot, application.getClass().getName(), appInfo.appId));
+        final ServletInfo servlet = findServlet(appInfo, contextRoot, application);
+        if (servlet != null) {
+            final Map<String, String> initParameters = new HashMap<>();
+            for (final ParamValueInfo param : servlet.initParams) {
+                initParameters.put(param.name, param.value);
+            }
+            listener.setServletConfiguration(servlet.servletName, initParameters);
+        }
         listener.deployApplication(application, containerResources, address.complete.substring(0, address.complete.length() - wildcard.length()), nopath.substring(NOPATH_PREFIX.length(), nopath.length() - wildcard.length()), additionalProviders, restEjbs, // app config
                 classLoader, injections, context, owbCtx, // injection/webapp context
                 new ServiceConfiguration(configuration, appInfo.services)); // deployment config
+    }
+
+    /**
+     * @return the servlet web.xml declares for the application: named after its class, or with the class as
+     * servlet class or as jakarta.ws.rs.Application init parameter, the jakarta.ws.rs.core.Application servlet
+     * for an application without subclass
+     */
+    private ServletInfo findServlet(final AppInfo appInfo, final String contextRoot, final Application application) {
+        final Application original = InternalApplication.class.isInstance(application)
+                ? InternalApplication.class.cast(application).getOriginal() : application;
+        final Collection<String> names = new HashSet<>();
+        if (original == null) {
+            names.add(Application.class.getName());
+        } else { // the class and its superclasses to see through the CDI subclasses
+            for (Class<?> c = original.getClass(); c != null && c != Application.class && c != Object.class; c = c.getSuperclass()) {
+                names.add(c.getName());
+            }
+        }
+        for (final WebAppInfo webApp : appInfo.webApps) {
+            if (!contextRoot.equals(webApp.contextRoot)) {
+                continue;
+            }
+            for (final ServletInfo servlet : webApp.servlets) {
+                if (names.contains(servlet.servletName) || names.contains(servlet.servletClass)) {
+                    return servlet;
+                }
+                for (final ParamValueInfo param : servlet.initParams) {
+                    if ((Application.class.getName().equals(param.name) || "jakarta.ws.rs.Application".equals(param.name))
+                            && names.contains(param.value)) {
+                        return servlet;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private String findHost(final String context, final Collection<WebAppInfo> webs) {

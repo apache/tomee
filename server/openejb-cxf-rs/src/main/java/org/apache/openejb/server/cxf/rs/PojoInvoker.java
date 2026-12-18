@@ -23,6 +23,12 @@ import org.apache.cxf.message.Message;
 import java.lang.reflect.Method;
 
 public class PojoInvoker extends JAXRSInvoker {
+    @FunctionalInterface
+    interface RequestValidation {
+        void validate();
+    }
+
+    @Override
     protected Object performInvocation(final Exchange exchange, final Object serviceObject,
                                        final Method m, final Object[] paramArray) throws Exception {
         final Object[] args = insertExchange(m, paramArray, exchange);
@@ -34,7 +40,13 @@ public class PojoInvoker extends JAXRSInvoker {
             thread.setContextClassLoader(tcclToUse);
         }
         try {
-            return m.invoke(serviceObject, args);
+            final RequestValidation validation = exchange.remove(RequestValidation.class);
+            if (validation != null) {
+                validation.validate();
+            }
+            final Object result = m.invoke(serviceObject, args);
+            exchange.put(CompletedInvocation.class, new CompletedInvocation(exchange));
+            return result;
         } finally {
             if (tcclToUse != null) {
                 thread.setContextClassLoader(oldLoader);

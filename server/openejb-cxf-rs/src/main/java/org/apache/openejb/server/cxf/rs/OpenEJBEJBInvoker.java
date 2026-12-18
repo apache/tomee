@@ -92,7 +92,9 @@ public class OpenEJBEJBInvoker extends JAXRSInvoker {
                                        final Method m, final Object[] paramArray) throws Exception {
         try {
             final Object[] args = super.insertExchange(m, paramArray, exchange);
-            return m.invoke(serviceObject, args);
+            final Object result = m.invoke(serviceObject, args);
+            exchange.put(CompletedInvocation.class, new CompletedInvocation(exchange));
+            return result;
         } catch (final InvocationTargetException ite) {
             Throwable cause = ite.getTargetException();
             // unwrap to get ExceptionMapper working

@@ -30,7 +30,7 @@ public class CdiSingletonResourceProvider extends CdiResourceProvider {
     public CdiSingletonResourceProvider(final ClassLoader loader, final Class<?> clazz, final Object instance,
                                         final Collection<Injection> injectionCollection, final Context initialContext,
                                         final WebBeansContext owbCtx) {
-        super(loader, clazz, injectionCollection, initialContext, owbCtx);
+        super(loader, clazz, injectionCollection, initialContext, owbCtx, false);
         if (normalScopeCreator != null) { // if the singleton is a normal scoped bean then use cdi instance instead of provided one
             creator = normalScopeCreator;
         } else { // do injections only
