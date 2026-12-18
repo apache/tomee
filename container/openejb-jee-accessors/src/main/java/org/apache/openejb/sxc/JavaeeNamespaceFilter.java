@@ -16,6 +16,7 @@
  */
 package org.apache.openejb.sxc;
 
+import javax.xml.XMLConstants;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.util.StreamReaderDelegate;
 
@@ -23,6 +24,14 @@ import javax.xml.stream.util.StreamReaderDelegate;
  * @version $Rev$ $Date$
  */
 public class JavaeeNamespaceFilter extends StreamReaderDelegate {
+    /**
+     * Some descriptors, such as those of the Faces 4.1 TCK, bind the XSI prefix to
+     * {@code https://www.w3.org/2001/XMLSchema-instance}. Treat it as the XML Schema
+     * instance namespace, so {@code xsi:schemaLocation} is ignored as usual instead of
+     * failing as an unexpected attribute.
+     */
+    private static final String HTTPS_SCHEMA_INSTANCE_NS_URI = "https://www.w3.org/2001/XMLSchema-instance";
+
     public JavaeeNamespaceFilter(final XMLStreamReader streamReader) {
         super(streamReader);
     }
@@ -30,5 +39,12 @@ public class JavaeeNamespaceFilter extends StreamReaderDelegate {
     @Override
     public String getNamespaceURI() {
         return "http://java.sun.com/xml/ns/javaee";
+    }
+
+    @Override
+    public String getAttributeNamespace(final int index) {
+        final String namespace = super.getAttributeNamespace(index);
+        // the generated readers compare the namespace by reference, so return the constant
+        return HTTPS_SCHEMA_INSTANCE_NS_URI.equals(namespace) ? XMLConstants.W3C_XML_SCHEMA_INSTANCE_NS_URI : namespace;
     }
 }

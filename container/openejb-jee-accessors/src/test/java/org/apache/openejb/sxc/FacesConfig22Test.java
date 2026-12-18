@@ -21,6 +21,7 @@ import org.junit.Test;
 
 import java.net.URL;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
 public class FacesConfig22Test {
@@ -29,5 +30,13 @@ public class FacesConfig22Test {
         final URL url = getClass().getClassLoader().getResource("a-faces-config-22.xml");
         final FacesConfig facesConfig = FacesConfigXml.unmarshal(url);
         assertNotNull(facesConfig);
+    }
+
+    @Test
+    public void unmarshallFacesConfigWithHttpsXsiNamespace() throws Exception {
+        final URL url = getClass().getClassLoader().getResource("faces-config-https-xsi.xml");
+        final FacesConfig facesConfig = FacesConfigXml.unmarshal(url);
+        assertNotNull(facesConfig);
+        assertEquals("4.0", facesConfig.getVersion());
     }
 }
