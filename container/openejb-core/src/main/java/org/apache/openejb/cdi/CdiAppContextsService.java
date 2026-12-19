@@ -57,19 +57,44 @@ public class CdiAppContextsService extends WebContextsService implements Context
     }
 
 
-    private void runEndRequestTasks() {
-        for (final Runnable r : endRequestRunnables.get()) {
+    private static void runEndRequestTasks(final Collection<Runnable> tasks) {
+        for (final Runnable r : tasks) {
             try {
                 r.run();
             } catch (final Exception e) {
                 logger.error(e.getMessage(), e);
             }
         }
-        endRequestRunnables.remove();
+    }
+
+    private void runEndRequestTasks() {
+        try {
+            runEndRequestTasks(endRequestRunnables.get());
+        } finally {
+            endRequestRunnables.remove();
+        }
     }
 
     public static void pushRequestReleasable(final Runnable runnable) {
         endRequestRunnables.get().add(runnable);
+    }
+
+    /**
+     * Isolates cleanup callbacks registered while a nested request binding is active. The returned
+     * action runs callbacks from the nested binding and restores those of the caller.
+     *
+     * @return an action which leaves the nested callback scope
+     */
+    public static Runnable isolateRequestReleasables() {
+        final Collection<Runnable> caller = endRequestRunnables.get();
+        endRequestRunnables.set(new ArrayList<>());
+        return () -> {
+            try {
+                runEndRequestTasks(endRequestRunnables.get());
+            } finally {
+                endRequestRunnables.set(caller);
+            }
+        };
     }
 
     @Override // this method is called after the deployment (BeansDeployer) but need beans to be here to get events

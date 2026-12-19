@@ -183,23 +183,60 @@ public class EEFilter implements Filter {
                 return NO_OP;
             }
 
-            attach();
-            if (service.getRequestContext(false) != null) {
-                return this::detach;
-            }
+            final boolean enterParent = parentService != null && parentService.getRequestContext(false) == null;
+            final Runnable restoreReleasables = parentService != null && !enterParent
+                    ? CdiAppContextsService.isolateRequestReleasables()
+                    : NO_OP;
+            boolean startedParent = false;
+            try {
+                attach(enterParent);
+                if (service.getRequestContext(false) != null) {
+                    return exit(() -> detach(enterParent), restoreReleasables);
+                }
 
-            if (parentService != null) { // start before child
-                parentService.startContext(RequestScoped.class, null);
+                if (enterParent) { // start before child
+                    parentService.startContext(RequestScoped.class, null);
+                    startedParent = true;
+                }
+                service.startContext(RequestScoped.class, null);
+                return exit(() -> stopRequestScope(enterParent), restoreReleasables);
+            } catch (final RuntimeException | Error failure) {
+                if (startedParent) {
+                    try {
+                        parentService.endContext(RequestScoped.class, null);
+                    } catch (final RuntimeException | Error cleanupFailure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+                try {
+                    detach(enterParent);
+                } catch (final RuntimeException | Error cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                try {
+                    restoreReleasables.run();
+                } catch (final RuntimeException | Error cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw failure;
             }
-            service.startContext(RequestScoped.class, null);
-            return this::stopRequestScope;
         }
 
-        private void attach() {
+        private static Runnable exit(final Runnable cleanup, final Runnable restore) {
+            return () -> {
+                try {
+                    cleanup.run();
+                } finally {
+                    restore.run();
+                }
+            };
+        }
+
+        private void attach(final boolean enterParent) {
             try {
                 final ServletRequest request = getRequest();
                 if (request != null) {
-                    if (parentService != null) {
+                    if (enterParent) {
                         parentService.associateRequest(request);
                     }
                     service.associateRequest(request);
@@ -209,21 +246,24 @@ public class EEFilter implements Filter {
             }
         }
 
-        private void detach() {
-            service.removeThreadLocals();
-            if (parentService != null) {
-                parentService.removeThreadLocals();
+        private void detach(final boolean enterParent) {
+            try {
+                service.removeThreadLocals();
+            } finally {
+                if (enterParent) {
+                    parentService.removeThreadLocals();
+                }
             }
         }
 
-        private void stopRequestScope() {
+        private void stopRequestScope(final boolean enterParent) {
             try {
                 service.endContext(RequestScoped.class, null);
-                if (parentService != null) { // end after child
+                if (enterParent) { // end after child
                     parentService.endContext(RequestScoped.class, null);
                 }
             } finally {
-                detach();
+                detach(enterParent);
             }
         }
 
