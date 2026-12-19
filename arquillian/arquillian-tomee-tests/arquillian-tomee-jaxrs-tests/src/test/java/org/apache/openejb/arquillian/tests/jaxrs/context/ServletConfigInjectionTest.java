@@ -48,6 +48,7 @@ public class ServletConfigInjectionTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "ServletConfigInjectionTest.war")
+            .addClass(ServletConfigInjectionTest.class)
             .addClasses(ServletConfigApplication.class, ServletConfigResource.class);
     }
 

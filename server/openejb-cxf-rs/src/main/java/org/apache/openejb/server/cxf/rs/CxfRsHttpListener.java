@@ -1170,6 +1170,10 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 public void handleMessage(final Message message) {
+                    if (isValidatedByMicroProfileJwt(message)) {
+                        return;
+                    }
+
                     final Method method = getServiceMethod(message);
                     if (method == null || !isExecutableValidationDisabled(method)) {
                         super.handleMessage(message);
@@ -1215,7 +1219,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                 @Override
                 public void handleMessage(final Message message) {
                     // checked before the resource instance is looked up again, its creation may be what failed
-                    if (isInvocationResult(message)) {
+                    if (isInvocationResult(message) && !isValidatedByMicroProfileJwt(message)) {
                         super.handleMessage(message);
                     }
                 }
@@ -1445,7 +1449,16 @@ public class CxfRsHttpListener implements RsHttpListener {
     /**
      * A resource that is a CDI bean intercepted by the CDI validation interceptor is validated on invocation already.
      */
-    private boolean isValidatedByCdi(final Message message) {
+    /**
+     * Bean Validation cannot validate a resource class whose methods carry constraints on the MicroProfile JWT of
+     * the caller, MP-JWT validates its resource methods itself.
+     */
+    private static boolean isValidatedByMicroProfileJwt(final Message message) {
+        final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
+        return ori != null && MicroProfileJwtConstraints.isPresent(ori.getClassResourceInfo().getServiceClass());
+    }
+
+        private boolean isValidatedByCdi(final Message message) {
         final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
         if (ori == null || !ori.getClassResourceInfo().isRoot()) {
             return false;

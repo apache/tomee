@@ -48,6 +48,7 @@ public class ServletConfigWebXmlInjectionTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "ServletConfigWebXmlInjectionTest.war")
+            .addClass(ServletConfigWebXmlInjectionTest.class)
             .addClasses(DeclaredApplication.class, DeclaredConfigResource.class)
             .setWebXML(new StringAsset("<web-app xmlns=\"https://jakarta.ee/xml/ns/jakartaee\" version=\"6.1\">\n"
                 + "  <servlet>\n"

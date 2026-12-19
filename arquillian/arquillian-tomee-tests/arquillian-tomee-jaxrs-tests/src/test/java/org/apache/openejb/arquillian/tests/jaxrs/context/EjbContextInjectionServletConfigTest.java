@@ -31,7 +31,9 @@ import jakarta.ejb.Singleton;
 import jakarta.servlet.ServletConfig;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
 import java.io.IOException;
 import java.net.URL;
 
@@ -74,6 +76,7 @@ public class EjbContextInjectionServletConfigTest {
 
         @GET
         @Path("/check")
+        @Produces(MediaType.TEXT_PLAIN) // the default Accept header of HttpURLConnection prefers text/html
         public boolean check() {
             // Are they injected?
             Assert.assertNotNull("servletConfig", servletConfig);

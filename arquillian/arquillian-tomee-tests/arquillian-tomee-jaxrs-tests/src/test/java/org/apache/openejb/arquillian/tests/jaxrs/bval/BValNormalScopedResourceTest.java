@@ -51,6 +51,7 @@ public class BValNormalScopedResourceTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValNormalScopedResourceTest.war")
+            .addClass(BValNormalScopedResourceTest.class)
             .addClasses(ValidAppScopedResource.class, InvalidAppScopedResource.class, MixedResource.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"all\" />"), "beans.xml");
     }

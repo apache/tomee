@@ -53,6 +53,7 @@ public class BValDiscoveryNoneTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValDiscoveryNoneTest.war")
+            .addClass(BValDiscoveryNoneTest.class)
             .addClasses(ValidatedResource.class, ValidatedPropertyResource.class, QueryResource.class, Payload.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"none\" />"), "beans.xml");
     }

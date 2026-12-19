@@ -61,9 +61,11 @@ public abstract class CdiResourceProvider implements ResourceProvider {
 
     public static final String INSTANCE_KEY = CdiResourceProvider.class.getName() + ".instance";
 
-    // the CDI method validation interceptors of Apache BVal and Hibernate Validator
+    // the CDI method validation interceptors of Apache BVal and Hibernate Validator, and the MP-JWT interceptor
+    // replacing BVal's: it keeps the constraints validating the JWT out of parameter and return value validation
     private static final Collection<String> VALIDATION_INTERCEPTORS = Arrays.asList(
-            "org.apache.bval.cdi.BValInterceptor", "org.hibernate.validator.cdi.internal.interceptor.ValidationInterceptor");
+            "org.apache.bval.cdi.BValInterceptor", "org.hibernate.validator.cdi.internal.interceptor.ValidationInterceptor",
+            "org.apache.tomee.microprofile.jwt.bval.BValInterceptor");
 
     protected final Collection<Injection> injections;
     protected final Context context;

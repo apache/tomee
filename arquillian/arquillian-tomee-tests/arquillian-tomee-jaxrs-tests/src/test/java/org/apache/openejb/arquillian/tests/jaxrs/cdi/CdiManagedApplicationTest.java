@@ -53,6 +53,7 @@ public class CdiManagedApplicationTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "CdiManagedApplicationTest.war")
+            .addClass(CdiManagedApplicationTest.class)
             .addClasses(ManagedApplication.class, ApplicationHolder.class, RequestScopedResource.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"all\" />"), "beans.xml");
     }

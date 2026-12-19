@@ -70,6 +70,7 @@ public class BValValidationPhasesTest {
     @Deployment(testable = false)
     public static WebArchive war() {
         return ShrinkWrap.create(WebArchive.class, "BValValidationPhasesTest.war")
+            .addClass(BValValidationPhasesTest.class)
             .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
                 CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
                 NoExecutableValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
