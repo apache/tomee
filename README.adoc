@@ -103,6 +103,20 @@ execute:
 mvn clean install -pl maven/tomee-embedded-maven-plugin -am -Dmaven.test.skip=true
 ....
 
+==== TomEE versions
+
+The root POM defines `revision`. TomEE modules use `${revision}` for the
+parent version and `${project.version}` for dependencies on other modules.
+To build a different version locally, run `mvn -Pno-examples -Drevision=11.0.1-SNAPSHOT install`.
+The Flatten Maven Plugin resolves the parent and project versions for consumers.
+
+The examples are standalone projects. Run `release:prepare` from the root
+with `-DreleaseVersion=...` or, for interactive releases, `-Prelease-examples`.
+This includes examples outside the normal build in the version update.
+Leave `no-examples` to the release plugin's forked build.
+Run `python3 .github/scripts/check-versions.py` from the repository root
+to check all tracked POMs, including inactive modules.
+
 ==== Reproducible builds
 
 The build is

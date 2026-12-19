@@ -25,7 +25,6 @@
     <name>TomEE :: Examples :: JUnit 5 :: Simple Websockets with Arquillian</name>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <tomee.version>11.0.0-SNAPSHOT</tomee.version>
 
         <junit.jupiter.version>5.12.0</junit.jupiter.version>
         <!-- 1.8.1.Final is broken, see https://github.com/arquillian/arquillian-core/pull/583 -->
@@ -71,7 +70,7 @@
         <dependency>
             <groupId>org.apache.tomee.bom</groupId>
             <artifactId>tomee-webprofile-api</artifactId>
-            <version>${tomee.version}</version>
+            <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -93,19 +92,19 @@
         <dependency>
             <groupId>org.apache.tomee.bom</groupId>
             <artifactId>tomee-webprofile</artifactId>
-            <version>${tomee.version}</version>
+            <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.tomee</groupId>
             <artifactId>arquillian-tomee-remote</artifactId>
-            <version>${tomee.version}</version>
+            <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.tomee</groupId>
             <artifactId>ziplock</artifactId>
-            <version>${tomee.version}</version>
+            <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
