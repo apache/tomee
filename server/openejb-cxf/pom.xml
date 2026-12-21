@@ -285,6 +285,10 @@
       <artifactId>saaj-impl</artifactId>
       <version>${version.impl.saaj}</version>
       <exclusions>
+        <exclusion> <!-- Activation is implemented by Geronimo Activation in jakartaee-api -->
+          <groupId>org.eclipse.angus</groupId>
+          <artifactId>angus-activation</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>jakarta.activation</groupId>
           <artifactId>jakarta.activation-api</artifactId>

@@ -59,16 +59,15 @@
       <version>4.0.4</version>
       <scope>runtime</scope>
       <exclusions>
+        <exclusion> <!-- Activation is implemented by Geronimo Activation in jakartaee-api -->
+          <groupId>org.eclipse.angus</groupId>
+          <artifactId>angus-activation</artifactId>
+        </exclusion>
         <exclusion> <!-- Is already included in jakarta-ee-api -->
           <artifactId>jakarta.activation</artifactId>
           <groupId>jakarta.activation-api</groupId>
         </exclusion>
       </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.angus</groupId>
-      <artifactId>angus-activation</artifactId>
-      <version>2.0.2</version>
     </dependency>
   </dependencies>
 
