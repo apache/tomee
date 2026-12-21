@@ -74,6 +74,13 @@ public class JtaQuery implements Query {
         return Query.class;
     }
 
+    /**
+     * @return the provider query this wrapper delegates to, with every setting applied to this wrapper
+     */
+    public Query getDelegate() {
+        return query;
+    }
+
     private EntityManager getEntityManager() {
         if (!underTx) {
             entityManager = jtaEntityManager.getEntityManager();

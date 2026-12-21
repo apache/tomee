@@ -49,6 +49,13 @@ public class CriteriaLogQuery<T> implements TypedQuery<T> {
         logLevel = level.toLowerCase();
     }
 
+    /**
+     * @return the query this wrapper logs and delegates to
+     */
+    public TypedQuery<T> getDelegate() {
+        return delegate;
+    }
+
     private void logJPQLQuery() {
         final Class<?> clazz = delegate.getClass();
         Method mtd = methodsCache.get(clazz);

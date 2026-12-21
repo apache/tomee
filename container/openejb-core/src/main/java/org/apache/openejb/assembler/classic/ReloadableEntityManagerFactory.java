@@ -35,6 +35,8 @@ import org.apache.openejb.loader.SystemInstance;
 import org.apache.openejb.monitoring.DynamicMBeanWrapper;
 import org.apache.openejb.monitoring.LocalMBeanServer;
 import org.apache.openejb.monitoring.ObjectNameBuilder;
+import org.apache.openejb.persistence.CriteriaLogQuery;
+import org.apache.openejb.persistence.JtaQuery;
 import org.apache.openejb.persistence.PersistenceUnitInfoImpl;
 import org.apache.openejb.persistence.QueryLogEntityManager;
 import org.apache.openejb.spi.ContainerSystem;
@@ -244,7 +246,21 @@ public class ReloadableEntityManagerFactory implements EntityManagerFactory, Ser
 
     @Override
     public void addNamedQuery(final String name, final Query query) {
-        delegate().addNamedQuery(name, query);
+        // the provider expects its own query implementation, not TomEE's wrappers around it
+        delegate().addNamedQuery(name, unwrap(query));
+    }
+
+    private static Query unwrap(final Query query) {
+        Query unwrapped = query;
+        while (true) {
+            if (unwrapped instanceof JtaQuery jtaQuery) {
+                unwrapped = jtaQuery.getDelegate();
+            } else if (unwrapped instanceof CriteriaLogQuery<?> logQuery) {
+                unwrapped = logQuery.getDelegate();
+            } else {
+                return unwrapped;
+            }
+        }
     }
 
     @Override
