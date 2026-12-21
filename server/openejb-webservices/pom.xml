@@ -69,6 +69,12 @@
       <groupId>com.sun.xml.messaging.saaj</groupId>
       <artifactId>saaj-impl</artifactId>
       <version>${version.impl.saaj}</version>
+      <exclusions>
+        <exclusion> <!-- Activation is implemented by Geronimo Activation in jakartaee-api -->
+          <groupId>org.eclipse.angus</groupId>
+          <artifactId>angus-activation</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <!-- spec dependencies -->
