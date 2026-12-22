@@ -305,6 +305,13 @@ public class CxfRsHttpListener implements RsHttpListener {
         return classes != null && !classes.isEmpty() || singletons != null && !singletons.isEmpty();
     }
 
+    /**
+     * @return false if only container resources, or nothing, are deployed at this address
+     */
+    public boolean hasApplicationResources() {
+        return applicationProvidesResources(findApplication());
+    }
+
     public boolean isCXFResource(final HttpServletRequest request) {
         try {
             if (containerResources.isEmpty() && !applicationProvidesResources(findApplication())) { // nothing is registered in JAX-RS
