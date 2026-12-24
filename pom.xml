@@ -912,18 +912,6 @@
     </profile>
   </profiles>
   <repositories>
-    <!-- TODO remove once jakartaee-api 11.0.0 is released -->
-    <repository>
-      <id>jakartaee-api-11.0.0-staging</id>
-      <name>Jakarta EE API 11.0.0 Staging</name>
-      <url>https://repository.apache.org/content/repositories/orgapachetomee-1257/</url>
-      <releases>
-        <enabled>true</enabled>
-      </releases>
-      <snapshots>
-        <enabled>false</enabled>
-      </snapshots>
-    </repository>
     <repository>
       <id>apache-snapshots</id>
       <name>Apache Snapshots Repository</name>
@@ -957,18 +945,6 @@
     </repository>
   </repositories>
   <pluginRepositories>
-    <!-- TODO remove once jakartaee-api 11.0.0 is released (openjpa-maven-plugin depends on it) -->
-    <pluginRepository>
-      <id>plugin-jakartaee-api-11.0.0-staging</id>
-      <name>Jakarta EE API 11.0.0 Staging</name>
-      <url>https://repository.apache.org/content/repositories/orgapachetomee-1257/</url>
-      <releases>
-        <enabled>true</enabled>
-      </releases>
-      <snapshots>
-        <enabled>false</enabled>
-      </snapshots>
-    </pluginRepository>
     <pluginRepository>
       <id>apache-plugin-snapshot</id>
       <name>Apache Software Foundation Plugin Snapshot Repository</name>
