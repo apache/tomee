@@ -207,6 +207,7 @@ import jakarta.enterprise.context.SessionScoped;
 import jakarta.enterprise.inject.Model;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.Stereotype;
+import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.spi.DefinitionException;
 import jakarta.enterprise.inject.spi.Extension;
 import jakarta.inject.Inject;
@@ -252,6 +253,7 @@ import java.beans.PropertyDescriptor;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -262,6 +264,8 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -276,6 +280,8 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import static java.util.Arrays.asList;
 
@@ -1732,7 +1738,7 @@ public class AnnotationDeployer implements DynamicDeployer {
                         }
                     }
 
-                    if (beans.isEmpty()) {
+                    if (beans.isEmpty() || declaresBuildCompatibleExtension(key)) {
                         continue;
                     }
 
@@ -1740,6 +1746,34 @@ public class AnnotationDeployer implements DynamicDeployer {
                     notManaged.put(entry.getKey(), new ArrayList<>(beans));
                 }
             }
+        }
+
+        // A descriptorless archive registering a build compatible extension is not an implicit bean archive.
+        static boolean declaresBuildCompatibleExtension(final URL url) {
+            final String service = "META-INF/services/" + BuildCompatibleExtension.class.getName();
+            final File archive = URLs.toFile(url);
+            try {
+                if (archive.isDirectory()) {
+                    final File descriptor = new File(archive, service);
+                    return descriptor.isFile() && hasProvider(Files.readString(descriptor.toPath()));
+                }
+                try (JarFile jar = new JarFile(archive)) {
+                    final JarEntry entry = jar.getJarEntry(service);
+                    if (entry == null) {
+                        return false;
+                    }
+                    try (InputStream stream = jar.getInputStream(entry)) {
+                        return hasProvider(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (final IOException e) {
+                logger.warning("Cannot read " + service + " in " + url, e);
+                return false;
+            }
+        }
+
+        private static boolean hasProvider(final String descriptor) {
+            return descriptor.lines().map(String::strip).anyMatch(line -> !line.isEmpty() && !line.startsWith("#"));
         }
 
         public URL hasBeansXml(final URL url, final FolderDDMapper ddMapper) {
