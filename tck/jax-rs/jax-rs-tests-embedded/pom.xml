@@ -138,11 +138,6 @@
                                 <!-- We have an own module for signature-Tests-->
                                 <exclude>**/JAXRSSigTestIT.java</exclude>
 
-                                <!-- TODO: TOMEE-4321 / CXF-9005
-                                 ee.jakarta.tck.ws.rs.jaxrs31.spec.extensions.JAXRSClientIT#featureIsRegisteredTest
-                                 ee.jakarta.tck.ws.rs.jaxrs31.spec.extensions.JAXRSClientIT#dynamicFeatureIsRegisteredTest
-                                 -->
-                                <exclude>**/JAXRSClientIT.java</exclude>
                                 <!-- TODO: TOMEE-4436 -->
                                 <exclude>**/spec/provider/standard/JAXRSClientIT.java</exclude>
                                 <exclude>**/interceptor/clientwriter/interceptorcontext/JAXRSClientIT.java</exclude>
