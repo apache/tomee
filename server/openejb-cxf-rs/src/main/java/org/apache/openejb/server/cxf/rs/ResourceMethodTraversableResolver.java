@@ -18,17 +18,13 @@ package org.apache.openejb.server.cxf.rs;
 
 import jakarta.validation.Path;
 import jakarta.validation.TraversableResolver;
-import jakarta.validation.executable.ExecutableType;
 import jakarta.validation.executable.ValidateOnExecution;
 import org.apache.cxf.jaxrs.utils.AnnotationUtils;
 
 import java.beans.Introspector;
 import java.lang.annotation.ElementType;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,9 +43,11 @@ import java.util.concurrent.ConcurrentMap;
  */
 public class ResourceMethodTraversableResolver implements TraversableResolver {
     private final TraversableResolver delegate;
+    private final ExecutableValidationPolicy policy;
     private final ConcurrentMap<Class<?>, Set<String>> resourceMethodProperties = new ConcurrentHashMap<>();
 
-    public ResourceMethodTraversableResolver(final TraversableResolver delegate) {
+    ResourceMethodTraversableResolver(final TraversableResolver delegate, final ExecutableValidationPolicy policy) {
+        this.policy = policy;
         this.delegate = delegate;
     }
 
@@ -78,50 +76,19 @@ public class ResourceMethodTraversableResolver implements TraversableResolver {
     private Set<String> findResourceMethodProperties(final Class<?> type) {
         final Set<String> properties = new HashSet<>();
         for (final Method method : type.getMethods()) { // resource methods are public
-            final String suffix = getterSuffix(method);
+            final String suffix = ExecutableValidationPolicy.getterSuffix(method);
             if (suffix == null) {
                 continue;
             }
             final Method annotated = AnnotationUtils.getAnnotatedMethod(type, method);
             if ((AnnotationUtils.getHttpMethodValue(annotated) != null
                     || AnnotationUtils.getMethodAnnotation(annotated, jakarta.ws.rs.Path.class) != null)
-                    && !isGetterValidationDisabled(annotated)) {
+                    && !policy.isDisabled(method)) {
                 // Bean Validation providers differ on the case of names such as getURL()
                 properties.add(Introspector.decapitalize(suffix));
                 properties.add(suffix.substring(0, 1).toLowerCase(Locale.ROOT) + suffix.substring(1));
             }
         }
         return properties;
-    }
-
-    /**
-     * The annotation of the method takes precedence over the one of its declaring type, where {@code IMPLICIT} is
-     * equivalent to no annotation (Jakarta Validation 3.1 section 11.1.2).
-     */
-    private boolean isGetterValidationDisabled(final Method getter) {
-        ValidateOnExecution validateOnExecution = getter.getAnnotation(ValidateOnExecution.class);
-        if (validateOnExecution == null) {
-            validateOnExecution = getter.getDeclaringClass().getAnnotation(ValidateOnExecution.class);
-        }
-        if (validateOnExecution == null) {
-            return false;
-        }
-        final List<ExecutableType> types = Arrays.asList(validateOnExecution.type());
-        return !types.contains(ExecutableType.IMPLICIT) && !types.contains(ExecutableType.ALL)
-                && !types.contains(ExecutableType.GETTER_METHODS);
-    }
-
-    private String getterSuffix(final Method method) {
-        if (Modifier.isStatic(method.getModifiers()) || method.getParameterCount() != 0) {
-            return null;
-        }
-        final String name = method.getName();
-        if (name.length() > 2 && name.startsWith("is") && method.getReturnType() == boolean.class) {
-            return name.substring(2);
-        }
-        if (name.length() > 3 && name.startsWith("get") && method.getReturnType() != void.class) {
-            return name.substring(3);
-        }
-        return null;
     }
 }

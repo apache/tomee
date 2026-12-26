@@ -16,7 +16,10 @@
  */
 package org.apache.openejb.arquillian.tests.jaxrs.bval;
 
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.RequestScoped;
+import jakarta.inject.Singleton;
+import jakarta.transaction.Transactional;
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -79,7 +82,8 @@ public class BValValidationPhasesTest {
         return ShrinkWrap.create(WebArchive.class, "BValValidationPhasesTest.war")
             .addClass(BValValidationPhasesTest.class)
             .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
-                GetterContract.class, ValidationProbe.class, CountChecks.class, CheckCounter.class,
+                SingletonProbe.class, DependentProbe.class, TransactionalResource.class,
+                DisabledCdiGetter.class, GetterContract.class, ValidationProbe.class, CountChecks.class, CheckCounter.class,
                 CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
                 NoExecutableValidationResource.class, NoGetterValidationResource.class, CdiNoGetterValidationResource.class,
                 NoMethodValidationGetterResource.class, GetterValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
@@ -208,8 +212,8 @@ public class BValValidationPhasesTest {
     }
 
     @Test
-    public void validateOnExecutionNoneOfGetterShapedResourceMethodOfCdiBeanSkipsReturnValue() {
-        assertEquals(204, target().path("cdi-getter/none").request().get().getStatus());
+    public void validateOnExecutionNoneOfGetterShapedResourceMethodOfCdiBeanKeepsResourceValidation() {
+        assertEquals(400, target().path("disabled-cdi-getter").request().get().getStatus());
     }
 
     @Test
@@ -261,6 +265,19 @@ public class BValValidationPhasesTest {
     public void plainGetterCascadesExactlyOnce() {
         assertEquals(1, target().path("getter/probe").request(MediaType.APPLICATION_JSON_TYPE)
             .get(ValidationProbe.class).getChecks());
+    }
+
+    @Test
+    public void pseudoScopedCdiResourcesCascadeExactlyOnce() {
+        for (final String resource : List.of("dependent-probe", "singleton-probe")) {
+            assertEquals(resource, 1, target().path(resource).request(MediaType.APPLICATION_JSON_TYPE)
+                .get(ValidationProbe.class).getChecks());
+        }
+    }
+
+    @Test
+    public void transactionInterceptorDoesNotReplaceValidation() {
+        assertEquals(400, target().path("transactional").request().get().getStatus());
     }
 
     @Test
@@ -609,9 +626,44 @@ public class BValValidationPhasesTest {
         public String getMissing() {
             throw new NotFoundException();
         }
+    }
 
+    @Path("dependent-probe")
+    @Dependent
+    public static class DependentProbe {
         @GET
-        @Path("none")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe probe() {
+            return new ValidationProbe();
+        }
+    }
+
+    @Path("singleton-probe")
+    @Singleton
+    public static class SingletonProbe {
+        @GET
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe probe() {
+            return new ValidationProbe();
+        }
+    }
+
+    @Path("transactional")
+    @RequestScoped
+    @Transactional
+    public static class TransactionalResource {
+        @GET
+        public String echo(@QueryParam("value") @NotNull final String value) {
+            return "ok";
+        }
+    }
+
+    @Path("disabled-cdi-getter")
+    @RequestScoped
+    public static class DisabledCdiGetter {
+        @GET
         @NotNull
         @ValidateOnExecution(type = ExecutableType.NONE)
         public String getNone() {
