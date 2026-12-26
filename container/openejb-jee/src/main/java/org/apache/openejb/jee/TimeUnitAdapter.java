@@ -20,6 +20,7 @@
 
 package org.apache.openejb.jee;
 
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import jakarta.xml.bind.annotation.adapters.XmlAdapter;
@@ -30,7 +31,7 @@ import jakarta.xml.bind.annotation.adapters.XmlAdapter;
 public class TimeUnitAdapter extends XmlAdapter<String, TimeUnit> {
     @Override
     public TimeUnit unmarshal(final String s) throws Exception {
-        return TimeUnit.valueOf(s.toUpperCase());
+        return TimeUnit.valueOf(s.toUpperCase(Locale.ROOT));
     }
 
     @Override
