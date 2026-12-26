@@ -166,9 +166,16 @@ public class CXFJAXRSFilter implements Filter {
         }
 
         @Override
+        public void addHeader(final String name, final String value) {
+            // DefaultServlet adds it right before the 405, and tomcat 10.1 can't remove a header afterwards
+            if (!"Allow".equalsIgnoreCase(name)) {
+                super.addHeader(name, value);
+            }
+        }
+
+        @Override
         public void sendError(final int status) throws IOException {
             if (status == SC_METHOD_NOT_ALLOWED) {
-                setHeader("Allow", null);
                 super.sendError(SC_NOT_FOUND);
             } else {
                 super.sendError(status);
