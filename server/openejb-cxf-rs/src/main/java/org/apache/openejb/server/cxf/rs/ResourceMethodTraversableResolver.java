@@ -18,13 +18,17 @@ package org.apache.openejb.server.cxf.rs;
 
 import jakarta.validation.Path;
 import jakarta.validation.TraversableResolver;
+import jakarta.validation.executable.ExecutableType;
+import jakarta.validation.executable.ValidateOnExecution;
 import org.apache.cxf.jaxrs.utils.AnnotationUtils;
 
 import java.beans.Introspector;
 import java.lang.annotation.ElementType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,6 +40,10 @@ import java.util.concurrent.ConcurrentMap;
  * Bean Validation would otherwise read them as properties and so invoke them before the request
  * is dispatched to them (Jakarta REST 4.0 section 7.4). Their return value is validated as such
  * once they have been invoked, fields and other properties of the resource are still validated.
+ *
+ * <p>A resource method whose validation on execution {@link ValidateOnExecution} turns off stays a property of the
+ * resource. The annotation does not apply to the validation of an object, and the same section requires such a method
+ * to be validated before the invocation regardless of it.
  */
 public class ResourceMethodTraversableResolver implements TraversableResolver {
     private final TraversableResolver delegate;
@@ -75,14 +83,32 @@ public class ResourceMethodTraversableResolver implements TraversableResolver {
                 continue;
             }
             final Method annotated = AnnotationUtils.getAnnotatedMethod(type, method);
-            if (AnnotationUtils.getHttpMethodValue(annotated) != null
-                    || AnnotationUtils.getMethodAnnotation(annotated, jakarta.ws.rs.Path.class) != null) {
+            if ((AnnotationUtils.getHttpMethodValue(annotated) != null
+                    || AnnotationUtils.getMethodAnnotation(annotated, jakarta.ws.rs.Path.class) != null)
+                    && !isGetterValidationDisabled(annotated)) {
                 // Bean Validation providers differ on the case of names such as getURL()
                 properties.add(Introspector.decapitalize(suffix));
                 properties.add(suffix.substring(0, 1).toLowerCase(Locale.ROOT) + suffix.substring(1));
             }
         }
         return properties;
+    }
+
+    /**
+     * The annotation of the method takes precedence over the one of its declaring type, where {@code IMPLICIT} is
+     * equivalent to no annotation (Jakarta Validation 3.1 section 11.1.2).
+     */
+    private boolean isGetterValidationDisabled(final Method getter) {
+        ValidateOnExecution validateOnExecution = getter.getAnnotation(ValidateOnExecution.class);
+        if (validateOnExecution == null) {
+            validateOnExecution = getter.getDeclaringClass().getAnnotation(ValidateOnExecution.class);
+        }
+        if (validateOnExecution == null) {
+            return false;
+        }
+        final List<ExecutableType> types = Arrays.asList(validateOnExecution.type());
+        return !types.contains(ExecutableType.IMPLICIT) && !types.contains(ExecutableType.ALL)
+                && !types.contains(ExecutableType.GETTER_METHODS);
     }
 
     private String getterSuffix(final Method method) {

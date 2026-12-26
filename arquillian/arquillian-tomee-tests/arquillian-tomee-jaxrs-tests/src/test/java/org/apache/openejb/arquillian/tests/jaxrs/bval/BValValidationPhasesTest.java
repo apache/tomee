@@ -60,7 +60,8 @@ import static org.junit.Assert.assertEquals;
 /**
  * Jakarta REST 4.0 chapter 7 validation phases on resources the JAX-RS runtime validates (plain classes) and on
  * CDI beans (TOMEE-4742): exception responses are not return values, resource methods shaped like getters are not
- * properties of the resource and {@code @ValidateOnExecution} only applies to the executable validation.
+ * properties of the resource unless {@code @ValidateOnExecution} turns off their validation on execution, and that
+ * annotation only applies to the executable validation.
  */
 @RunWith(Arquillian.class)
 public class BValValidationPhasesTest {
@@ -73,7 +74,8 @@ public class BValValidationPhasesTest {
             .addClass(BValValidationPhasesTest.class)
             .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
                 CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
-                NoExecutableValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
+                NoExecutableValidationResource.class, NoGetterValidationResource.class, CdiNoGetterValidationResource.class,
+                NoMethodValidationGetterResource.class, GetterValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
                 ConstrainedLocatorResource.class, LocatedResource.class)
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"annotated\" />"), "beans.xml");
     }
@@ -180,6 +182,33 @@ public class BValValidationPhasesTest {
         // nor is the return value
         assertEquals(204, target().path("no-executable-validation/null").queryParam("q", "ok")
             .request().get().getStatus());
+    }
+
+    @Test
+    public void getterShapedResourceMethodExcludedFromExecutionValidationIsValidatedWithTheResource() {
+        // as in the Jakarta EE Platform TCK com.sun.ts.tests.jaxrs.platform.beanvalidation.annotation
+        for (final String resource : List.of("no-getter-validation", "cdi-no-getter-validation")) {
+            for (final String method : List.of("getter", "nogetter")) {
+                final WebTarget target = target().path(resource).path(method);
+                assertEquals(resource + "/" + method, 400, target.queryParam("invalid", true)
+                    .request(MediaType.APPLICATION_JSON_TYPE).get().getStatus());
+                assertEquals(resource + "/" + method, "ok", target
+                    .request(MediaType.APPLICATION_JSON_TYPE).get(Item.class).getName());
+            }
+        }
+    }
+
+    @Test
+    public void validateOnExecutionNoneOfGetterShapedResourceMethodKeepsResourceValidation() {
+        assertEquals(400, target().path("no-method-validation-getter").request().get().getStatus());
+    }
+
+    @Test
+    public void getterShapedResourceMethodValidatedOnExecutionIsNotReadAsProperty() {
+        assertEquals("call-1", target().path("getter-validation").request(MediaType.APPLICATION_JSON_TYPE)
+            .get(Item.class).getName());
+        assertEquals(500, target().path("getter-validation").queryParam("invalid", true)
+            .request(MediaType.APPLICATION_JSON_TYPE).get().getStatus());
     }
 
     private WebTarget target() {
@@ -336,8 +365,81 @@ public class BValValidationPhasesTest {
         @Path("null")
         @NotNull
         @ValidateOnExecution(type = ExecutableType.NONE)
+        public String returnNull() { // not a getter, those are still validated with the resource
+            return null;
+        }
+    }
+
+    @Path("no-getter-validation")
+    @ValidateOnExecution(type = ExecutableType.NON_GETTER_METHODS)
+    public static class NoGetterValidationResource {
+        @QueryParam("invalid")
+        private boolean invalid;
+
+        @GET
+        @Path("nogetter")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Item item() {
+            return new Item(invalid ? null : "ok");
+        }
+
+        @GET
+        @Path("getter")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Item getItem() {
+            return new Item(invalid ? null : "ok");
+        }
+    }
+
+    @Path("cdi-no-getter-validation")
+    @RequestScoped
+    @ValidateOnExecution(type = ExecutableType.NON_GETTER_METHODS)
+    public static class CdiNoGetterValidationResource {
+        @QueryParam("invalid")
+        private boolean invalid;
+
+        @GET
+        @Path("nogetter")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Item item() {
+            return new Item(invalid ? null : "ok");
+        }
+
+        @GET
+        @Path("getter")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Item getItem() {
+            return new Item(invalid ? null : "ok");
+        }
+    }
+
+    @Path("no-method-validation-getter")
+    public static class NoMethodValidationGetterResource {
+        @GET
+        @NotNull
+        @ValidateOnExecution(type = ExecutableType.NONE)
         public String getNull() {
             return null;
+        }
+    }
+
+    @Path("getter-validation")
+    @ValidateOnExecution(type = ExecutableType.GETTER_METHODS)
+    public static class GetterValidationResource {
+        @QueryParam("invalid")
+        private boolean invalid;
+
+        private int calls;
+
+        @GET
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Item getItem() {
+            return new Item(invalid ? null : "call-" + ++calls);
         }
     }
 
