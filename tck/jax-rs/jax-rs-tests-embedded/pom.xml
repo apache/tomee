@@ -37,6 +37,13 @@
             <groupId>jakarta.ws.rs</groupId>
             <artifactId>jakarta-restful-ws-tck</artifactId>
             <version>${jaxrs.tck.version}</version>
+            <exclusions>
+                <!-- Activation comes with its implementation from jakartaee-api -->
+                <exclusion>
+                    <groupId>jakarta.activation</groupId>
+                    <artifactId>jakarta.activation-api</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- Added for test-->
