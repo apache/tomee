@@ -16,11 +16,11 @@
  */
 package org.apache.openejb.arquillian.tests.jaxrs.notfound;
 
-import jakarta.ws.rs.ApplicationPath;
-import jakarta.ws.rs.GET;
-import jakarta.ws.rs.PUT;
-import jakarta.ws.rs.Path;
-import jakarta.ws.rs.core.Application;
+import org.apache.openejb.arquillian.tests.jaxrs.notfound.unmatched.ApiApplication;
+import org.apache.openejb.arquillian.tests.jaxrs.notfound.unmatched.ApiResource;
+import org.apache.openejb.arquillian.tests.jaxrs.notfound.unmatched.RootApplication;
+import org.apache.openejb.arquillian.tests.jaxrs.notfound.unmatched.RootResource;
+import org.apache.openejb.arquillian.tests.jaxrs.notfound.unmatched.WebXmlApplication;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.junit.Arquillian;
@@ -34,14 +34,13 @@ import org.junit.runner.RunWith;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Collections;
-import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 /**
  * TOMEE-4659: a path no resource matches is a 404 whatever the HTTP method is.
+ * The deployed classes are not nested here, a remote server could not load this class.
  */
 @RunWith(Arquillian.class)
 public class UnmatchedPathTest {
@@ -168,49 +167,5 @@ public class UnmatchedPathTest {
         }
         assertEquals(method + " " + path, status, connection.getResponseCode());
         return connection;
-    }
-
-    @ApplicationPath("/")
-    public static class RootApplication extends Application {
-        @Override
-        public Set<Class<?>> getClasses() {
-            return Collections.singleton(RootResource.class);
-        }
-    }
-
-    @ApplicationPath("api")
-    public static class ApiApplication extends Application {
-        @Override
-        public Set<Class<?>> getClasses() {
-            return Collections.singleton(ApiResource.class);
-        }
-    }
-
-    public static class WebXmlApplication extends Application {
-        @Override
-        public Set<Class<?>> getClasses() {
-            return Collections.singleton(RootResource.class);
-        }
-    }
-
-    @Path("root")
-    public static class RootResource {
-        @GET
-        public String get() {
-            return "get";
-        }
-
-        @PUT
-        public String put(final String value) {
-            return value;
-        }
-    }
-
-    @Path("resource")
-    public static class ApiResource {
-        @PUT
-        public String put(final String value) {
-            return value;
-        }
     }
 }
