@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
@@ -36,25 +38,35 @@ public class Logging {
     }
 
     public Logging assertPresent(final String regex) {
-        final ArrayList<String> output = new ArrayList<>(this.output);
         final Pattern pattern = Pattern.compile(regex);
-        final long count = output.stream()
-                .filter(line -> pattern.matcher(line).find())
-                .count();
-
-        assertTrue(count > 0);
+        assertTrue(awaitCount(1, pattern) > 0);
         return this;
     }
 
     public Logging assertPresent(final int count, final String regex) {
-        final ArrayList<String> output = new ArrayList<>(this.output);
         final Pattern pattern = Pattern.compile(regex);
-        final long actual = output.stream()
+        assertEquals(count, awaitCount(count, pattern));
+        return this;
+    }
+
+    /**
+     * The server writes its log while the test runs and a pipe thread delivers it here, so
+     * a line the test already knows about may still be on its way.
+     */
+    private long awaitCount(final int expected, final Pattern pattern) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long actual = count(pattern);
+        while (actual < expected && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+            actual = count(pattern);
+        }
+        return actual;
+    }
+
+    private long count(final Pattern pattern) {
+        return output.stream()
                 .filter(line -> pattern.matcher(line).find())
                 .count();
-
-        assertEquals(count, actual);
-        return this;
     }
 
     public Logging assertNotPresent(final String s) {
