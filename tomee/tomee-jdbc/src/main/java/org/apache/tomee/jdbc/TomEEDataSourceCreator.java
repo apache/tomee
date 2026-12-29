@@ -112,10 +112,14 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
         private static final Log LOGGER = LogFactory.getLog(TomEEDataSource.class);
 
         private final String name;
+        // the DataSource only gets a copy, so its setters can't change what a pool is created from
+        private final transient PoolConfiguration configuration;
+        private final transient Object poolCreationLock = new Object();
         private ObjectName internalOn;
 
         public TomEEDataSource(final PoolConfiguration properties, final ConnectionPool pool, final String name) {
-            super(properties);
+            super(copy(properties));
+            this.configuration = properties;
             this.pool = pool;
             this.poolProperties = pool.getPoolProperties(); // read only, see TomEEConnectionPool
             initJmx(name);
@@ -123,7 +127,8 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
         }
 
         public TomEEDataSource(final PoolConfiguration poolConfiguration, final String name) {
-            super(poolConfiguration);
+            super(copy(poolConfiguration));
+            this.configuration = poolConfiguration;
             try { // just to force the pool to be created and be able to register the mbean
                 createPool();
                 initJmx(name);
@@ -153,15 +158,43 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
             // no-op
         }
 
+        // The properties of a resource are applied again to the created DataSource. Tomcat rejects these ones as soon as
+        // the pool is started, but they are already part of the configuration the pool was created from.
+
+        @Override
+        public void setInitialSize(final int initialSize) {
+            // no-op
+        }
+
+        @Override
+        public void setFairQueue(final boolean fairQueue) {
+            // no-op
+        }
+
+        @Override
+        public void setIgnoreExceptionOnPreLoad(final boolean ignoreExceptionOnPreLoad) {
+            // no-op
+        }
+
+        @Override
+        public void setJmxEnabled(final boolean enabled) {
+            // no-op
+        }
+
         @Override
         public ConnectionPool createPool() throws SQLException {
-            if (pool != null) {
-                return pool;
-            } else {
-                pool = new TomEEConnectionPool(poolProperties, Thread.currentThread().getContextClassLoader()); // to force to init the driver with TCCL
-                poolProperties = pool.getPoolProperties(); // read only, see TomEEConnectionPool
+            synchronized (poolCreationLock) {
+                if (pool == null) {
+                    final ConnectionPool created = new TomEEConnectionPool(configuration, Thread.currentThread().getContextClassLoader()); // to force to init the driver with TCCL
+                    poolProperties = created.getPoolProperties(); // read only, see TomEEConnectionPool
+                    pool = created;
+                }
                 return pool;
             }
+        }
+
+        private static PoolConfiguration copy(final PoolConfiguration configuration) {
+            return configuration instanceof TomEEPoolProperties ? ((TomEEPoolProperties) configuration).copy() : configuration;
         }
 
         private void initJmx(final String name) {
@@ -173,6 +206,8 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
                         // connections publish themselves below the pool MBean on connect,
                         // the ones the pool already created have to be published now
                         pool.registerConnectionMBeans();
+                    } else {
+                        internalOn = null; // JMX is disabled, there is nothing to unregister
                     }
                 } catch (final Exception e) {
                     LOGGER.error("Unable to register JDBC pool with JMX", e);
@@ -249,6 +284,14 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
 
     // enhanced API/setters
     public static class TomEEPoolProperties extends PoolProperties {
+        private TomEEPoolProperties copy() {
+            try {
+                return (TomEEPoolProperties) clone();
+            } catch (final CloneNotSupportedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
         public void setMinEvictableIdleTime(final String minEvictableIdleTime) {
             final Duration duration = new Duration(minEvictableIdleTime);
             super.setMinEvictableIdleTimeMillis((int) duration.getUnit().toMillis(duration.getTime()));
