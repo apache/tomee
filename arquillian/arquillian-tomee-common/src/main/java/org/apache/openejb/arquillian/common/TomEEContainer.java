@@ -57,6 +57,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -219,7 +220,17 @@ public abstract class TomEEContainer<Configuration extends TomEEConfiguration> i
         final String[] minMax = portRange.trim().split("-");
         final int min = Integer.parseInt(minMax[0]);
         final int max = Integer.parseInt(minMax[1]);
-        return NetworkUtil.getNextAvailablePort(min, max, excluded);
+        return nextPort(min, max, excluded);
+    }
+
+    /**
+     * The search starts at a random port of the range. The port is not held until the server binds it, builds on the same
+     * machine which all start at the first port would get the same ones and stop the servers of each other.
+     */
+    static int nextPort(final int min, final int max, final Collection<Integer> excluded) {
+        final int start = max > min ? ThreadLocalRandom.current().nextInt(min, max + 1) : min;
+        final int port = NetworkUtil.getNextAvailablePort(start, max, excluded);
+        return port > 0 && !excluded.contains(port) ? port : NetworkUtil.getNextAvailablePort(min, start - 1, excluded);
     }
 
     public abstract void start() throws LifecycleException;
