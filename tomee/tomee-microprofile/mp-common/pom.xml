@@ -226,10 +226,24 @@
       </exclusions>
     </dependency>
 
+    <!-- opentelemetry-api with a backported security fix, see deps/opentelemetry-api-shade -->
+    <dependency>
+      <groupId>org.apache.tomee</groupId>
+      <artifactId>opentelemetry-api-shade</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
     <dependency>
       <groupId>io.smallrye.opentelemetry</groupId>
       <artifactId>smallrye-opentelemetry-api</artifactId>
       <version>${version.microprofile.impl.opentelemetry}</version>
+      <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <dependency>
@@ -237,6 +251,11 @@
       <artifactId>smallrye-opentelemetry-cdi</artifactId>
       <version>${version.microprofile.impl.opentelemetry}</version>
       <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>jakarta.enterprise</groupId>
           <artifactId>jakarta.enterprise.cdi-api</artifactId>
@@ -253,6 +272,11 @@
       <artifactId>smallrye-opentelemetry-rest</artifactId>
       <version>${version.microprofile.impl.opentelemetry}</version>
       <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>jakarta.enterprise</groupId>
           <artifactId>jakarta.enterprise.cdi-api</artifactId>
@@ -269,6 +293,11 @@
       <artifactId>smallrye-opentelemetry-config</artifactId>
       <version>${version.microprofile.impl.opentelemetry}</version>
       <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>jakarta.enterprise</groupId>
           <artifactId>jakarta.enterprise.cdi-api</artifactId>
@@ -285,6 +314,11 @@
       <artifactId>smallrye-opentelemetry-propagation</artifactId>
       <version>${version.microprofile.impl.opentelemetry}</version>
       <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>jakarta.enterprise</groupId>
           <artifactId>jakarta.enterprise.cdi-api</artifactId>
@@ -299,6 +333,13 @@
     <dependency>
       <groupId>io.opentelemetry</groupId>
       <artifactId>opentelemetry-sdk-extension-declarative-config</artifactId>
+      <exclusions>
+        <!-- replaced by opentelemetry-api-shade -->
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-api</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <!-- Jackson and snakeyaml required by OpenAPI Impl -->
