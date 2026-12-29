@@ -29,7 +29,7 @@
 
     <properties>
         <tomee.build.name>${project.groupId}.microprofile.telemetry.metrics.tck</tomee.build.name>
-        <mptelemetry.tck.log.file.path>${java.io.tmpdir}/tomee-otel-metrics-tck.log</mptelemetry.tck.log.file.path>
+        <mptelemetry.tck.log.file.path>${project.build.directory}/tomee-otel-metrics-tck.log</mptelemetry.tck.log.file.path>
     </properties>
 
     <build>
@@ -48,14 +48,6 @@
                     <dependenciesToScan>
                         <dependency>org.eclipse.microprofile.telemetry:microprofile-telemetry-metrics-tck</dependency>
                     </dependenciesToScan>
-                    <excludes>
-                        <!-- These tests pass locally but fail on ASF CI (Linux) -->
-                        <exclude>org.eclipse.microprofile.telemetry.metrics.tck.jvm.JvmClassesTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.metrics.tck.jvm.JvmCpuTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.metrics.tck.jvm.JvmGarbageCollectionTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.metrics.tck.jvm.JvmMemoryTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.metrics.tck.jvm.JvmThreadTest</exclude>
-                    </excludes>
                     <systemPropertyVariables>
                         <mptelemetry.tck.log.file.path>${mptelemetry.tck.log.file.path}</mptelemetry.tck.log.file.path>
                     </systemPropertyVariables>
@@ -187,13 +179,13 @@
         <dependency>
             <groupId>io.opentelemetry.semconv</groupId>
             <artifactId>opentelemetry-semconv</artifactId>
-            <version>1.32.0</version>
+            <version>1.44.0</version>
         </dependency>
 
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-exporter-logging</artifactId>
-            <version>1.49.0</version>
+            <version>${version.opentelemetry}</version>
             <scope>test</scope>
         </dependency>
 

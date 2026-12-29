@@ -16,6 +16,7 @@
  */
 package org.apache.tomee.microprofile.opentelemetry;
 
+import io.opentelemetry.context.Scope;
 import io.smallrye.opentelemetry.implementation.rest.OpenTelemetryClientFilter;
 import jakarta.enterprise.inject.spi.CDI;
 import jakarta.ws.rs.client.ClientRequestContext;
@@ -38,6 +39,13 @@ public class LazyOpenTelemetryClientFilter implements ClientRequestFilter, Clien
     @Override
     public void filter(ClientRequestContext requestContext) throws IOException {
         delegate().filter(requestContext);
+
+        // The delegate makes the client span current and closes the scope in the response filter. That one runs in another
+        // thread for asynchronous invocations, and not at all if the request fails, so the span would stay current in this
+        // thread. The propagation headers are already set, closing the scope a second time does nothing.
+        if (requestContext.getProperty("otel.span.client.scope") instanceof Scope scope) {
+            scope.close();
+        }
     }
 
     @Override

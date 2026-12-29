@@ -18,7 +18,7 @@ import io.opentelemetry.api.trace.TraceStateBuilder;
  * <p>This class is internal and is hence not for public use. Its APIs are unstable and can change
  * at any time.
  *
- * <p>TomEE: copy of the class from opentelemetry-api 1.62.0 with the fix for CVE-2026-118259 backported.
+ * <p>TomEE: copy of the class from opentelemetry-api 1.66.0 with the fix for CVE-2026-118259 backported.
  */
 public final class W3CTraceContextEncoding {
 

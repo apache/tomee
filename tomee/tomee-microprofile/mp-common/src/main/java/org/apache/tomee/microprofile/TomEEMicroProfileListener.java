@@ -32,6 +32,7 @@ import org.apache.openejb.util.Logger;
 import org.apache.tomee.catalina.event.AfterApplicationCreated;
 import org.apache.tomee.microprofile.health.MicroProfileHealthChecksEndpoint;
 import org.apache.tomee.microprofile.openapi.MicroProfileOpenApiRegistration;
+import org.apache.tomee.microprofile.opentelemetry.MPOpenTelemetryFilterRegistration;
 import org.jboss.jandex.Index;
 import org.jboss.jandex.Indexer;
 
@@ -125,6 +126,9 @@ public class TomEEMicroProfileListener {
         if (webApp.restClass.remove(MicroProfileHealthChecksEndpoint.class.getName())) {
             webApp.containerRestClass.add(MicroProfileHealthChecksEndpoint.class.getName());
         }
+
+        // Requests have to be traced for all JAX-RS applications, also for the ones which list their classes.
+        webApp.containerJaxRsProviders.add(MPOpenTelemetryFilterRegistration.class.getName());
 
         // we need to register the OpenAPI servlet, but in order to generate the OpenAPI model, SmallRye uses Jandex,
         // a XBean Finder equivalent from JBoss. This seems to be a library used in many placed, so we want to build the

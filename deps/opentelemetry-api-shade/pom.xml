@@ -30,8 +30,8 @@
   <description>opentelemetry-api ${version.opentelemetry} with backported security fixes</description>
 
   <!--
-    TomEE can't upgrade to a release with this fix (1.67.0). SmallRye OpenTelemetry 2.15.x, which implements MicroProfile
-    Telemetry 2.1, is built with 1.62.0, and other OpenTelemetry libraries use internal classes that 1.67.0 doesn't have.
+    TomEE can't upgrade to a release with this fix (1.67.0). SmallRye OpenTelemetry 2.16.x, which implements MicroProfile
+    Telemetry 2.2, is built with 1.66.0, and other OpenTelemetry libraries use internal classes that 1.67.0 doesn't have.
     The fix is backported in src/patch/java:
     - CVE-2026-118259: https://github.com/open-telemetry/opentelemetry-java/pull/8914
     The packages are not relocated, because applications use this API.

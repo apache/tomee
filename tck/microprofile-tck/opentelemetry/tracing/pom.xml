@@ -43,19 +43,10 @@
                     </dependenciesToScan>
 
                     <excludes>
-                        <!--
-                         These tests pass on a local system but will fail on ASF Jenkins
-                              org.eclipse.microprofile.telemetry.tracing.tck.async.MpRestClientAsyncTest.testIntegrationWithMpRestClientAsyncError
-                              org.eclipse.microprofile.telemetry.tracing.tck.async.JaxRsClientAsyncTest.testIntegrationWithJaxRsClientError
-                        -->
-                        <exclude>org.eclipse.microprofile.telemetry.tracing.tck.async.MpRestClientAsyncTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.tracing.tck.async.JaxRsClientAsyncTest</exclude>
-
                         <!-- Optional tests -->
                         <exclude>org.eclipse.microprofile.telemetry.tracing.tck.rest.JaegerPropagationTest</exclude>
                         <exclude>org.eclipse.microprofile.telemetry.tracing.tck.rest.B3MultiPropagationTest</exclude>
                         <exclude>org.eclipse.microprofile.telemetry.tracing.tck.rest.B3PropagationTest</exclude>
-                        <exclude>org.eclipse.microprofile.telemetry.tracing.tck.async.JaxRsServerAsyncTest</exclude>
                     </excludes>
                 </configuration>
             </plugin>
@@ -175,6 +166,13 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- without it the test classes that use the MicroProfile Rest Client run 0 tests, without an error -->
+        <dependency>
+            <groupId>org.eclipse.microprofile.rest.client</groupId>
+            <artifactId>microprofile-rest-client-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>io.smallrye.config</groupId>
             <artifactId>smallrye-config-common</artifactId>
@@ -185,7 +183,7 @@
         <dependency>
             <groupId>io.opentelemetry.semconv</groupId>
             <artifactId>opentelemetry-semconv</artifactId>
-            <version>1.32.0</version>
+            <version>1.44.0</version>
         </dependency>
 
         <dependency>

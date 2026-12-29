@@ -31,7 +31,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Checks the security fix that deps/opentelemetry-api-shade backports to opentelemetry-api 1.62.0.
+ * Checks the security fix that deps/opentelemetry-api-shade backports to opentelemetry-api 1.66.0.
  */
 public class OpenTelemetryApiPatchTest {
 
@@ -66,7 +66,7 @@ public class OpenTelemetryApiPatchTest {
     }
 
     /**
-     * CVE-2026-118259, the regular expression of 1.62.0 needs quadratic time for this header.
+     * CVE-2026-118259, the regular expression of 1.66.0 needs quadratic time for this header.
      */
     @Test(timeout = 10_000)
     public void whitespaceInTraceStateIsParsedInLinearTime() {

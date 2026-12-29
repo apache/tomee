@@ -45,17 +45,18 @@
             <dependency>org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-tck</dependency>
           </dependenciesToScan>
           <trimStackTrace>false</trimStackTrace>
+          <includes>
+            <include>**/Test*.java</include>
+            <include>**/*Test.java</include>
+            <include>**/*Tests.java</include>
+            <include>**/*TestCase.java</include>
+            <!-- The default patterns of surefire don't match these test classes of the TCK -->
+            <include>**/DisableAnnotationGloballyEnableOnClassDisableOnMethod.java</include>
+            <include>**/IncompatibleFallbackPolicies.java</include>
+          </includes>
           <excludes>
             <!-- Old MP Metrics-based tests - MP Metrics removed in MP 7.1, replaced by *TelemetryTest -->
             <exclude>org.eclipse.microprofile.fault.tolerance.tck.metrics.**</exclude>
-            <!-- Telemetry metrics tests pass locally but fail on ASF CI (Linux) -->
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.AllAnnotationTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.BulkheadTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.ClashingNameTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.ClassLevelTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.FallbackTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.FaultToleranceDisabledTelemetryTest</exclude>
-            <exclude>org.eclipse.microprofile.fault.tolerance.tck.telemetryMetrics.RetryTelemetryTest</exclude>
           </excludes>
           <systemPropertyVariables>
             <java.io.tmpdir>./target</java.io.tmpdir>
@@ -154,7 +155,7 @@
     <dependency>
       <groupId>io.opentelemetry</groupId>
       <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
-      <version>1.49.0</version>
+      <version>${version.opentelemetry}</version>
       <scope>provided</scope>
     </dependency>
   </dependencies>

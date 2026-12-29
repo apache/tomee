@@ -157,6 +157,7 @@ public abstract class RESTService implements ServerService, SelfManaging {
 
         final Collection<Object> additionalProviders = new HashSet<>();
         addAppProvidersIfNeeded(appInfo, webApp, classLoader, additionalProviders);
+        additionalProviders.addAll(appProviders(webApp.containerJaxRsProviders, classLoader));
         // the providers of the webapp itself, before the declared applications add their own
         final Collection<Object> webAppProviders = new HashSet<>(additionalProviders);
 

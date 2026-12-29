@@ -52,12 +52,27 @@ public class MultipleKeysTest {
 
     @Test
     public void jwksWithKid() throws Exception {
-        final Tokens[] tokens = {
+        assertJwksWithKid(
                 Tokens.rsa(2048, 256, "orange-1"),
                 Tokens.rsa(2048, 256, "orange-2"),
-                Tokens.rsa(2048, 256, "orange-3"),
-        };
+                Tokens.rsa(2048, 256, "orange-3")
+        );
+    }
 
+    /**
+     * RS256 and ES256 both have to be accepted if mp.jwt.verify.publickey.algorithm is not set
+     */
+    @Test
+    public void jwksWithRsaAndEcKeys() throws Exception {
+        final Tokens ec = Tokens.ec("secp256r1", 256);
+
+        assertJwksWithKid(
+                Tokens.rsa(2048, 256, "rskey"),
+                new Tokens(ec.getPrivateKey(), ec.getPublicKey(), ec.getHashSize(), "eckey", ec.getAlg())
+        );
+    }
+
+    private void assertJwksWithKid(final Tokens... tokens) throws Exception {
         final List<Key> publicKeys = Stream.of(tokens)
                 .map(tokens1 -> {
                     final Key key = Keys.of(tokens1.getPublicKey());

@@ -54,6 +54,9 @@ public class OpenTelemetryTCKDeploymentProcessor {
 
             applyJaxRsClientAsyncTestVisibilityHack(webapp);
 
+            // the executor for the subtasks of JaxRsServerAsyncTest
+            webapp.addClass(TCKExecutor.class)
+                    .addAsResource("META-INF/microprofile-telemetry-tck.properties");
         }
     }
 
