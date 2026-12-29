@@ -170,9 +170,11 @@ public class BeginWebBeansListener implements ServletContextListener, ServletReq
             logger.debug("Destroying a session with session id : [{0}]", event.getSession().getId());
         }
 
-        contextsService.endContext(SessionScoped.class, event.getSession());
-
-        WebBeansListenerHelper.destroyFakedRequest(this);
+        try {
+            contextsService.endContext(SessionScoped.class, event.getSession());
+        } finally {
+            WebBeansListenerHelper.destroyFakedRequest(this);
+        }
     }
 
     @Override

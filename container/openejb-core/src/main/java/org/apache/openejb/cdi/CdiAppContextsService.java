@@ -26,6 +26,7 @@ import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.event.EventMetadataImpl;
 import org.apache.webbeans.intercept.SessionScopedBeanInterceptorHandler;
 import org.apache.webbeans.spi.ContextsService;
+import org.apache.webbeans.web.context.ServletRequestContext;
 import org.apache.webbeans.web.context.WebContextsService;
 
 import java.lang.annotation.Annotation;
@@ -37,6 +38,7 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletRequestEvent;
 import jakarta.servlet.ServletRequestWrapper;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 
 public class CdiAppContextsService extends WebContextsService implements ContextsService {
@@ -125,6 +127,23 @@ public class CdiAppContextsService extends WebContextsService implements Context
         runEndRequestTasks();
 
         super.destroyRequestContext(requestEvent);
+    }
+
+    @Override
+    protected void destroySessionContext(final Object endObject) {
+        final boolean attached = getSessionContext(false) != null;
+        try {
+            super.destroySessionContext(endObject);
+        } finally {
+            // OWB attaches the context of the ending session to the thread, which can be in the request of another session
+            final ServletRequestContext requestContext = getRequestContext(false);
+            if (!attached && endObject instanceof HttpSession && requestContext != null && requestContext.getServletRequest() != null) {
+                final HttpSession own = requestContext.getServletRequest().getSession(false);
+                if (own != null && !own.getId().equals(((HttpSession) endObject).getId())) {
+                    initSessionContext(own);
+                }
+            }
+        }
     }
 
     public interface FiredManually {}
