@@ -1,0 +1,190 @@
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package io.opentelemetry.api.baggage.propagation;
+
+import static java.util.Collections.singletonList;
+
+import io.opentelemetry.api.baggage.Baggage;
+import io.opentelemetry.api.baggage.BaggageBuilder;
+import io.opentelemetry.api.baggage.BaggageEntry;
+import io.opentelemetry.api.internal.PercentEscaper;
+import io.opentelemetry.api.internal.StringUtils;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapGetter;
+import io.opentelemetry.context.propagation.TextMapPropagator;
+import io.opentelemetry.context.propagation.TextMapSetter;
+import java.util.Collection;
+import java.util.List;
+import java.util.logging.Logger;
+
+/**
+ * {@link TextMapPropagator} that implements the W3C specification for baggage header propagation.
+ *
+ * <p>TomEE: copy of the class from opentelemetry-api 1.32.0 with the fix for CVE-2026-45292 backported.
+ */
+public final class W3CBaggagePropagator implements TextMapPropagator {
+
+  // Limits from https://www.w3.org/TR/baggage/#limits
+  private static final int MAX_BAGGAGE_ENTRIES = 64;
+  private static final int MAX_BAGGAGE_BYTES = 8192;
+
+  private static final String FIELD = "baggage";
+  private static final List<String> FIELDS = singletonList(FIELD);
+  private static final W3CBaggagePropagator INSTANCE = new W3CBaggagePropagator();
+  private static final PercentEscaper URL_ESCAPER = PercentEscaper.create();
+  private static final Logger LOGGER = Logger.getLogger(W3CBaggagePropagator.class.getName());
+
+  /** Singleton instance of the W3C Baggage Propagator. */
+  public static W3CBaggagePropagator getInstance() {
+    return INSTANCE;
+  }
+
+  private W3CBaggagePropagator() {}
+
+  @Override
+  public Collection<String> fields() {
+    return FIELDS;
+  }
+
+  @Override
+  public <C> void inject(Context context, C carrier, TextMapSetter<C> setter) {
+    if (context == null || setter == null) {
+      return;
+    }
+    Baggage baggage = Baggage.fromContext(context);
+    if (baggage.isEmpty()) {
+      return;
+    }
+    String headerContent = baggageToString(baggage);
+
+    if (!headerContent.isEmpty()) {
+      setter.set(carrier, FIELD, headerContent);
+    }
+  }
+
+  private static String baggageToString(Baggage baggage) {
+    StringBuilder headerContent = new StringBuilder();
+    int[] entryCount = {0};
+    baggage.forEach(
+        (key, baggageEntry) -> {
+          if (baggageIsInvalid(key, baggageEntry)) {
+            return;
+          }
+          if (entryCount[0] >= MAX_BAGGAGE_ENTRIES) {
+            return;
+          }
+          String encodedValue = encodeValue(baggageEntry.getValue());
+          String metadataValue = baggageEntry.getMetadata().getValue();
+          String encodedMetadata =
+              (metadataValue != null && !metadataValue.isEmpty())
+                  ? encodeValue(metadataValue)
+                  : null;
+          // Exit early if adding this entry causes the total length to exceed the limit
+          // encodedEntryLength includes a trailing comma; the final string trims exactly one,
+          // so the net contribution to the final length is entryLength - 1.
+          if (headerContent.length() + encodedEntryLength(key, encodedValue, encodedMetadata) - 1
+              > MAX_BAGGAGE_BYTES) {
+            return;
+          }
+          headerContent.append(key).append("=").append(encodedValue);
+          if (encodedMetadata != null) {
+            headerContent.append(";").append(encodedMetadata);
+          }
+          headerContent.append(",");
+          entryCount[0]++;
+        });
+
+    if (headerContent.length() == 0) {
+      return "";
+    }
+
+    // Trim trailing comma
+    headerContent.setLength(headerContent.length() - 1);
+    return headerContent.toString();
+  }
+
+  private static String encodeValue(String value) {
+    return URL_ESCAPER.escape(value);
+  }
+
+  /**
+   * Returns the length of the serialized entry as it would appear in the baggage header, including
+   * the trailing comma used by the trailing-comma pattern in {@link #baggageToString}. The length
+   * accounts for {@code "key=encodedValue,"} plus {@code ";encodedMetadata"} when metadata is
+   * present.
+   */
+  private static int encodedEntryLength(String key, String encodedValue, String encodedMetadata) {
+    int length = key.length() + 1 + encodedValue.length() + 1; // "key=value,"
+    if (encodedMetadata != null) {
+      length += 1 + encodedMetadata.length(); // ";metadata"
+    }
+    return length;
+  }
+
+  @Override
+  public <C> Context extract(Context context, C carrier, TextMapGetter<C> getter) {
+    if (context == null) {
+      return Context.root();
+    }
+    if (getter == null) {
+      return context;
+    }
+
+    String baggageHeader = getter.get(carrier, FIELD);
+    if (baggageHeader == null) {
+      return context;
+    }
+    if (baggageHeader.isEmpty()) {
+      return context;
+    }
+
+    if (baggageHeader.length() > MAX_BAGGAGE_BYTES) {
+      LOGGER.fine("Baggage header exceeded W3C limits, dropping it");
+      return context;
+    }
+
+    BaggageBuilder baggageBuilder = Baggage.builder();
+    try {
+      extractEntries(baggageHeader, baggageBuilder);
+    } catch (RuntimeException e) {
+      return context;
+    }
+    return context.with(baggageBuilder.build());
+  }
+
+  private static void extractEntries(String baggageHeader, BaggageBuilder baggageBuilder) {
+    new Parser(baggageHeader, MAX_BAGGAGE_ENTRIES).parseInto(baggageBuilder);
+  }
+
+  private static boolean baggageIsInvalid(String key, BaggageEntry baggageEntry) {
+    return !isValidBaggageKey(key) || !isValidBaggageValue(baggageEntry.getValue());
+  }
+
+  /**
+   * Determines whether the given {@code String} is a valid entry key.
+   *
+   * @param name the entry key name to be validated.
+   * @return whether the name is valid.
+   */
+  private static boolean isValidBaggageKey(String name) {
+    return name != null && !name.isEmpty() && StringUtils.isPrintableString(name);
+  }
+
+  /**
+   * Determines whether the given {@code String} is a valid entry value.
+   *
+   * @param value the entry value to be validated.
+   * @return whether the value is valid.
+   */
+  private static boolean isValidBaggageValue(String value) {
+    return value != null;
+  }
+
+  @Override
+  public String toString() {
+    return "W3CBaggagePropagator";
+  }
+}

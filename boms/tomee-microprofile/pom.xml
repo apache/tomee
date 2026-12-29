@@ -172,11 +172,6 @@
       </dependency>
       <dependency>
         <groupId>io.opentelemetry</groupId>
-        <artifactId>opentelemetry-api</artifactId>
-        <version>1.32.0</version>
-      </dependency>
-      <dependency>
-        <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-context</artifactId>
         <version>1.32.0</version>
       </dependency>
@@ -832,6 +827,11 @@
       </dependency>
       <dependency>
         <groupId>org.apache.tomee</groupId>
+        <artifactId>opentelemetry-api-shade</artifactId>
+        <version>10.3.1-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.tomee</groupId>
         <artifactId>taglibs-shade</artifactId>
         <version>10.3.1-SNAPSHOT</version>
       </dependency>
@@ -1432,16 +1432,6 @@
     <dependency>
       <groupId>io.opentelemetry</groupId>
       <artifactId>opentelemetry-api-events</artifactId>
-      <exclusions>
-        <exclusion>
-          <artifactId>*</artifactId>
-          <groupId>*</groupId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.opentelemetry</groupId>
-      <artifactId>opentelemetry-api</artifactId>
       <exclusions>
         <exclusion>
           <artifactId>*</artifactId>
@@ -2752,6 +2742,16 @@
     <dependency>
       <groupId>org.apache.tomee</groupId>
       <artifactId>openejb-webservices</artifactId>
+      <exclusions>
+        <exclusion>
+          <artifactId>*</artifactId>
+          <groupId>*</groupId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tomee</groupId>
+      <artifactId>opentelemetry-api-shade</artifactId>
       <exclusions>
         <exclusion>
           <artifactId>*</artifactId>

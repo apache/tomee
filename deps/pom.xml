@@ -30,6 +30,7 @@
   <modules>
     <module>taglibs-shade</module>
     <module>commons-dbcp2-shade</module>
+    <module>opentelemetry-api-shade</module>
   </modules>
   <build>
     <plugins>
