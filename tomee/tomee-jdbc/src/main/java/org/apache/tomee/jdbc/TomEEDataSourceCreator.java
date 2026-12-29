@@ -39,9 +39,6 @@ import javax.sql.CommonDataSource;
 import javax.sql.DataSource;
 import java.io.ObjectStreamException;
 import java.io.Serializable;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.Properties;
 
@@ -52,7 +49,7 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
         config.setDataSource(ds);
         final ConnectionPool pool;
         try {
-            pool = new ConnectionPool(config);
+            pool = new TomEEConnectionPool(config, Thread.currentThread().getContextClassLoader());
         } catch (final SQLException e) {
             throw new IllegalStateException(e);
         }
@@ -113,20 +110,20 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
 
     public static class TomEEDataSource extends org.apache.tomcat.jdbc.pool.DataSource implements Serializable {
         private static final Log LOGGER = LogFactory.getLog(TomEEDataSource.class);
-        private static final Class<?>[] CONNECTION_POOL_CLASS = new Class<?>[]{ PoolConfiguration.class };
 
         private final String name;
         private ObjectName internalOn;
 
         public TomEEDataSource(final PoolConfiguration properties, final ConnectionPool pool, final String name) {
-            super(readOnly(properties));
+            super(properties);
             this.pool = pool;
+            this.poolProperties = pool.getPoolProperties(); // read only, see TomEEConnectionPool
             initJmx(name);
             this.name = name;
         }
 
         public TomEEDataSource(final PoolConfiguration poolConfiguration, final String name) {
-            super(readOnly(poolConfiguration));
+            super(poolConfiguration);
             try { // just to force the pool to be created and be able to register the mbean
                 createPool();
                 initJmx(name);
@@ -162,15 +159,8 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
                 return pool;
             } else {
                 pool = new TomEEConnectionPool(poolProperties, Thread.currentThread().getContextClassLoader()); // to force to init the driver with TCCL
+                poolProperties = pool.getPoolProperties(); // read only, see TomEEConnectionPool
                 return pool;
-            }
-        }
-
-        private static PoolConfiguration readOnly(final PoolConfiguration pool) {
-            try {
-                return (PoolConfiguration) Proxy.newProxyInstance(TomEEDataSourceCreator.class.getClassLoader(), CONNECTION_POOL_CLASS, new ReadOnlyConnectionpool(pool));
-            } catch (final Throwable e) {
-                return (PoolConfiguration) Proxy.newProxyInstance(Thread.currentThread().getContextClassLoader(), CONNECTION_POOL_CLASS, new ReadOnlyConnectionpool(pool));
             }
         }
 
@@ -215,32 +205,21 @@ public class TomEEDataSourceCreator extends PoolDataSourceCreator {
         }
     }
 
-    private static class ReadOnlyConnectionpool implements InvocationHandler {
-        private final PoolConfiguration delegate;
-
-        public ReadOnlyConnectionpool(final PoolConfiguration pool) {
-            this.delegate = pool;
-        }
-
-        @Override
-        public Object invoke(final Object proxy, final Method method, final Object[] args) throws Throwable {
-            final String name = method.getName();
-            if (!(name.startsWith("set") && args != null && args.length == 1 && Void.TYPE.equals(method.getReturnType()))) {
-                return method.invoke(delegate, args);
-            }
-            if (name.equals("setDataSource")) {
-                delegate.setDataSource(args[0]);
-            }
-            return null;
-        }
-    }
-
     private static class TomEEConnectionPool extends ConnectionPool {
         private final ClassLoader creationLoader;
 
         public TomEEConnectionPool(final PoolConfiguration poolProperties, final ClassLoader creationLoader) throws SQLException {
             super(poolProperties);
             this.creationLoader = creationLoader;
+        }
+
+        /**
+         * The container owns the configuration, so applications can't change it at runtime. All the writes to the
+         * configuration of a running pool end here, the ones through the DataSource and the ones through JMX.
+         */
+        @Override
+        public void applyConfigurationChange(final PoolConfiguration properties) {
+            // no-op
         }
 
         @Override
