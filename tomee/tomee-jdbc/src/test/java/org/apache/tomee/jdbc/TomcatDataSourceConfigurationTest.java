@@ -81,5 +81,21 @@ public class TomcatDataSourceConfigurationTest {
         assertEquals("tiger...}", poolConfig.getPassword());
     }
 
+    @Test
+    public void configurationIsReadOnly() {
+        final TomEEDataSourceCreator.TomEEDataSource tds = TomEEDataSourceCreator.TomEEDataSource.class.cast(ManagedDataSource.class.cast(ds).getDelegate());
+        final PoolConfiguration poolConfig = tds.getPool().getPoolProperties();
+        final int maxActive = poolConfig.getMaxActive();
 
+        tds.setMaxActive(maxActive + 1);
+        tds.setUrl("jdbc:hsqldb:mem:other");
+        poolConfig.setMaxActive(maxActive + 1);
+        poolConfig.setUrl("jdbc:hsqldb:mem:other");
+        tds.getPool().getJmxPool().setMaxActive(maxActive + 1);
+
+        assertEquals(maxActive, tds.getMaxActive());
+        assertEquals(maxActive, poolConfig.getMaxActive());
+        assertEquals("jdbc:hsqldb:mem:tomeeDSConfigTest", tds.getUrl());
+        assertEquals("jdbc:hsqldb:mem:tomeeDSConfigTest", poolConfig.getUrl());
+    }
 }
