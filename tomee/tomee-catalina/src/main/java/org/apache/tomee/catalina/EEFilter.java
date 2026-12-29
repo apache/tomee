@@ -171,26 +171,33 @@ public class EEFilter implements Filter {
             this.response = response;
         }
 
-        private boolean startRequestScope() {
-            if (service.getRequestContext(false) == null) {
-                if (parentService != null) { // start before child
-                    parentService.startContext(RequestScoped.class, getEvent());
-                }
-                service.startContext(RequestScoped.class, getEvent());
-                return true;
+        /**
+         * @return what leaves the request scope again
+         */
+        private Runnable enterRequestScope() {
+            if (service.getRequestContext(false) != null) {
+                return () -> {
+                };
             }
-            return false;
+
+            // the parent can be in use by a request of another web application of the same EAR
+            final boolean enterParent = parentService != null && parentService.getCurrentContext(RequestScoped.class, false) == null;
+            if (enterParent) { // start before child
+                parentService.startContext(RequestScoped.class, getEvent());
+            }
+            service.startContext(RequestScoped.class, getEvent());
+            return () -> stopRequestScope(enterParent);
         }
 
-        private void stopRequestScope() {
+        private void stopRequestScope(final boolean enteredParent) {
             try {
                 service.endContext(RequestScoped.class, getEvent());
-                if (parentService != null) { // end after child
+                if (enteredParent) { // end after child
                     parentService.endContext(RequestScoped.class, getEvent());
                 }
             } finally {
                 service.removeThreadLocals();
-                if (parentService != null) {
+                if (enteredParent) {
                     parentService.removeThreadLocals();
                 }
             }
@@ -277,13 +284,11 @@ public class EEFilter implements Filter {
 
         @Override
         public void complete() {
-            final boolean created = startRequestScope();
+            final Runnable exit = enterRequestScope();
             try {
                 delegate.complete();
             } finally {
-                if (created) {
-                    stopRequestScope();
-                }
+                exit.run();
             }
         }
 
@@ -292,11 +297,11 @@ public class EEFilter implements Filter {
             delegate.start(new Runnable() {
                 @Override
                 public void run() {
-                    startRequestScope();
+                    final Runnable exit = enterRequestScope();
                     try {
                         runnable.run();
                     } finally {
-                        stopRequestScope();
+                        exit.run();
                     }
                 }
             });
@@ -340,49 +345,41 @@ public class EEFilter implements Filter {
 
             @Override
             public void onComplete(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onComplete(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onTimeout(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onTimeout(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onError(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onError(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
 
             @Override
             public void onStartAsync(final AsyncEvent event) throws IOException {
-                final boolean created = startRequestScope();
+                final Runnable exit = enterRequestScope();
                 try {
                     delegate.onStartAsync(event);
                 } finally {
-                    if (created) {
-                        stopRequestScope();
-                    }
+                    exit.run();
                 }
             }
         }

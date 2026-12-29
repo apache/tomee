@@ -24,6 +24,7 @@ import org.apache.openejb.util.Logger;
 import org.apache.webbeans.annotation.InitializedLiteral;
 import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.event.EventMetadataImpl;
+import org.apache.webbeans.intercept.SessionScopedBeanInterceptorHandler;
 import org.apache.webbeans.spi.ContextsService;
 import org.apache.webbeans.web.context.WebContextsService;
 
@@ -108,6 +109,15 @@ public class CdiAppContextsService extends WebContextsService implements Context
         removeThreadLocals();
     }
 
+
+    /**
+     * The cache of the session scoped proxies is otherwise only cleared if the request context ends normally.
+     */
+    @Override
+    public void removeThreadLocals() {
+        super.removeThreadLocals();
+        SessionScopedBeanInterceptorHandler.removeThreadLocals();
+    }
 
     @Override
     protected void destroyRequestContext(Object requestEvent) {

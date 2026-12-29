@@ -36,6 +36,7 @@ import java.util.Properties;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 
 /**
  * The thread locals of the contexts service once a thread is done with a request.
@@ -117,6 +118,41 @@ public class ContextsThreadLocalsTest {
 
         assertNoContexts(webapp);
         assertNoContexts(application);
+    }
+
+    /**
+     * Completes a request of another web application of the same EAR, the parent is in use by the running request.
+     */
+    @Test
+    public void completeInRequestOfOtherWebapp() {
+        startRequestAndSession(application);
+        final Object request = contexts(application).getRequestContext(false);
+        final Object session = contexts(application).getSessionContext(false);
+        final AsyncContext asyncContext = (AsyncContext) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{AsyncContext.class}, (proxy, method, args) -> null);
+
+        new EEFilter.AsynContextWrapper(asyncContext, null, null, webapp).complete();
+
+        assertSame(request, contexts(application).getRequestContext(false));
+        assertSame(session, contexts(application).getSessionContext(false));
+        assertNoContexts(webapp);
+    }
+
+    /**
+     * The nested binding belongs to another web application of the same EAR than the running request.
+     */
+    @Test
+    public void nestedUnbindOfOtherWebapp() {
+        final WebBeansThreadBindingListener listener = new WebBeansThreadBindingListener(webapp, NO_OP);
+        startRequestAndSession(application);
+        final Object request = contexts(application).getRequestContext(false);
+
+        listener.bind();
+        contexts(webapp).startContext(SessionScoped.class, new MockHttpSession());
+        listener.unbind();
+
+        assertSame(request, contexts(application).getRequestContext(false));
+        assertNoContexts(webapp);
     }
 
     private static void startRequestAndSession(final WebBeansContext webBeansContext) {

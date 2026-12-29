@@ -52,6 +52,12 @@ public class WebBeansThreadBindingListener implements ThreadBindingListener {
      */
     private final ThreadLocal<Integer> nestedBindings = new ThreadLocal<>();
 
+    /**
+     * Set if only the parent was in a request when the nested binding started. The contexts of this web application
+     * don't belong to the running request then, so they are removed when the nested binding ends.
+     */
+    private final ThreadLocal<Boolean> nestedInParentOnly = new ThreadLocal<>();
+
     public WebBeansThreadBindingListener(WebBeansContext webBeansContext, ThreadBindingListener delegate) {
         this.contextsService = webBeansContext.getContextsService();
         this.parentContextsService = webBeansContext instanceof WebappWebBeansContext
@@ -64,9 +70,13 @@ public class WebBeansThreadBindingListener implements ThreadBindingListener {
     public void bind() {
         if (isInRequest()) {
             final Integer nested = nestedBindings.get();
+            if (nested == null && contextsService.getCurrentContext(RequestScoped.class, false) == null) {
+                nestedInParentOnly.set(true);
+            }
             nestedBindings.set(nested == null ? 1 : nested + 1);
         } else {
             nestedBindings.remove();
+            nestedInParentOnly.remove();
         }
         delegate.bind();
     }
@@ -87,6 +97,16 @@ public class WebBeansThreadBindingListener implements ThreadBindingListener {
                 nestedBindings.set(nested - 1);
             } else {
                 nestedBindings.remove();
+                if (nestedInParentOnly.get() != null) {
+                    nestedInParentOnly.remove();
+                    try {
+                        if (contextsService.getCurrentContext(RequestScoped.class, false) != null) {
+                            contextsService.endContext(RequestScoped.class, null);
+                        }
+                    } finally {
+                        contextsService.removeThreadLocals();
+                    }
+                }
             }
         } else {
             try {
