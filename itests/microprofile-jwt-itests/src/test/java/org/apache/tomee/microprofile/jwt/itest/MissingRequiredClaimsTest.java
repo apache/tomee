@@ -37,13 +37,10 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.File;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Optional;
 
 import static java.util.Collections.singletonList;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 public class MissingRequiredClaimsTest {
 
@@ -58,7 +55,7 @@ public class MissingRequiredClaimsTest {
                         "mp.jwt.verify.publickey=" + Base64.getEncoder().encodeToString(tokens.getPublicKey().getEncoded()))
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -83,9 +80,9 @@ public class MissingRequiredClaimsTest {
             assertEquals(401, response.getStatus());
         }
 
-        assertPresent(output, "rejected due to invalid claims");
-        assertPresent(output, "No Subject (sub) claim is present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
+        output.assertPresent("rejected due to invalid claims");
+        output.assertPresent("No Subject (sub) claim is present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
     @Test
     public void testMissingExpiration() throws Exception {
@@ -98,7 +95,7 @@ public class MissingRequiredClaimsTest {
                         "mp.jwt.verify.publickey=" + Base64.getEncoder().encodeToString(tokens.getPublicKey().getEncoded()))
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -122,24 +119,9 @@ public class MissingRequiredClaimsTest {
             assertEquals(401, response.getStatus());
         }
 
-        assertPresent(output, "rejected due to invalid claims");
-        assertPresent(output, "No Expiration Time (exp) claim present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
-    }
-
-    public void assertPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(actual.isPresent());
-    }
-    public void assertNotPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(!actual.isPresent());
+        output.assertPresent("rejected due to invalid claims");
+        output.assertPresent("No Expiration Time (exp) claim present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
 
     private static WebClient createWebClient(final URL base) {

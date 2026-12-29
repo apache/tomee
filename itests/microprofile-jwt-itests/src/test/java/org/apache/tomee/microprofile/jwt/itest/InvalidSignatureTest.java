@@ -37,13 +37,10 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.File;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Optional;
 
 import static java.util.Collections.singletonList;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 public class InvalidSignatureTest {
 
@@ -60,7 +57,7 @@ public class InvalidSignatureTest {
                         "mp.jwt.verify.publickey=" + Base64.getEncoder().encodeToString(publicKey))
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                  //.debug(5005, true)
                 .add("webapps/test/WEB-INF/beans.xml", "")
@@ -89,23 +86,8 @@ public class InvalidSignatureTest {
             assertEquals(401, response.getStatus());
         }
 
-        assertPresent(output, "JWT rejected due to invalid signature.");
-        assertNotPresent(output, "\tat org."); // no stack traces
-    }
-
-    public void assertPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(actual.isPresent());
-    }
-    public void assertNotPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(!actual.isPresent());
+        output.assertPresent("JWT rejected due to invalid signature.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
 
     private static WebClient createWebClient(final URL base) {

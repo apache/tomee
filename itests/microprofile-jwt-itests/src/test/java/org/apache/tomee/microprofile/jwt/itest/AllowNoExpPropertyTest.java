@@ -29,17 +29,14 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.File;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.Base64;
 import static java.util.Collections.singletonList;
-import java.util.Optional;
 import org.apache.cxf.jaxrs.client.WebClient;
 import org.apache.johnzon.jaxrs.JohnzonProvider;
 import org.apache.tomee.server.composer.Archive;
 import org.apache.tomee.server.composer.TomEE;
 import org.eclipse.microprofile.auth.LoginConfig;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -59,7 +56,7 @@ public class AllowNoExpPropertyTest {
                          + "\n" + "tomee.mp.jwt.allow.no-exp=true")
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -82,10 +79,10 @@ public class AllowNoExpPropertyTest {
             assertEquals(403, response.getStatus());
         }
 
-        assertPresent(output , "mp.jwt.tomee.allow.no-exp property is deprecated");
-        assertNotPresent(output, "rejected due to invalid claims");
-        assertNotPresent(output, "No Expiration Time (exp) claim present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
+        output.assertPresent("mp.jwt.tomee.allow.no-exp property is deprecated");
+        output.assertNotPresent("rejected due to invalid claims");
+        output.assertNotPresent("No Expiration Time (exp) claim present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
 
     @Test
@@ -101,7 +98,7 @@ public class AllowNoExpPropertyTest {
                          + "\n" + "tomee.mp.jwt.allow.no-exp=false")
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -124,10 +121,10 @@ public class AllowNoExpPropertyTest {
             assertEquals(401, response.getStatus());
         }
 
-        assertPresent(output , "mp.jwt.tomee.allow.no-exp property is deprecated");
-        assertPresent(output, "rejected due to invalid claims");
-        assertPresent(output, "No Expiration Time (exp) claim present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
+        output.assertPresent("mp.jwt.tomee.allow.no-exp property is deprecated");
+        output.assertPresent("rejected due to invalid claims");
+        output.assertPresent("No Expiration Time (exp) claim present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
     
     @Test
@@ -142,7 +139,7 @@ public class AllowNoExpPropertyTest {
                          + "\n" + "tomee.mp.jwt.allow.no-exp=true")
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -165,10 +162,10 @@ public class AllowNoExpPropertyTest {
             assertEquals(403, response.getStatus());
         }
 
-        assertNotPresent(output , "mp.jwt.tomee.allow.no-exp property is deprecated");
-        assertNotPresent(output, "rejected due to invalid claims");
-        assertNotPresent(output, "No Expiration Time (exp) claim present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
+        output.assertNotPresent("mp.jwt.tomee.allow.no-exp property is deprecated");
+        output.assertNotPresent("rejected due to invalid claims");
+        output.assertNotPresent("No Expiration Time (exp) claim present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
     
     @Test
@@ -183,7 +180,7 @@ public class AllowNoExpPropertyTest {
                          + "\n" + "mp.jwt.tomee.allow.no-exp=true")
                 .asJar();
 
-        final ArrayList<String> output = new ArrayList<>();
+        final Output output = new Output();
         final TomEE tomee = TomEE.microprofile()
                 .add("webapps/test/WEB-INF/beans.xml", "")
                 .add("webapps/test/WEB-INF/lib/app.jar", appJar)
@@ -206,25 +203,10 @@ public class AllowNoExpPropertyTest {
             assertEquals(403, response.getStatus());
         }
 
-        assertPresent(output , "mp.jwt.tomee.allow.no-exp property is deprecated");
-        assertNotPresent(output, "rejected due to invalid claims");
-        assertNotPresent(output, "No Expiration Time (exp) claim present.");
-        assertNotPresent(output, "\tat org."); // no stack traces
-    }
-    
-    public void assertPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(actual.isPresent());
-    }
-    public void assertNotPresent(final ArrayList<String> output, final String s) {
-        final Optional<String> actual = output.stream()
-                .filter(line -> line.contains(s))
-                .findFirst();
-
-        assertTrue(!actual.isPresent());
+        output.assertPresent("mp.jwt.tomee.allow.no-exp property is deprecated");
+        output.assertNotPresent("rejected due to invalid claims");
+        output.assertNotPresent("No Expiration Time (exp) claim present.");
+        output.assertNotPresent("\tat org."); // no stack traces
     }
 
     private static WebClient createWebClient(final URL base) {
