@@ -76,8 +76,12 @@ public class RemoteTomEEEJBContainerIT {
 
         final FileWriter serverXml = new FileWriter(new File(tomee, "conf/server.xml"));
         final int http = NetworkUtil.getNextAvailablePort();
+        int shutdown = NetworkUtil.getNextAvailablePort();
+        while (shutdown == http) { // the port is free again as soon as it is returned
+            shutdown = NetworkUtil.getNextAvailablePort();
+        }
         serverXml.write("<?xml version='1.0' encoding='utf-8'?>\n" +
-            "<Server port=\"" + NetworkUtil.getNextAvailablePort() + "\" shutdown=\"SHUTDOWN\">\n" +
+            "<Server port=\"" + shutdown + "\" shutdown=\"SHUTDOWN\">\n" +
             "  <!-- TomEE plugin for Tomcat -->\n" +
             "  <Listener className=\"org.apache.tomee.catalina.ServerListener\" />\n" +
             "  <Service name=\"Catalina\">\n" +
