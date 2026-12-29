@@ -148,13 +148,24 @@ public class BeginWebBeansListener implements ServletContextListener, ServletReq
                 logger.debug("Starting a session with session id : [{0}]", event.getSession().getId());
             }
             if (webBeansContext instanceof WebappWebBeansContext) { // start before child
-                ((WebappWebBeansContext) webBeansContext).getParent().getContextsService().startContext(SessionScoped.class, event.getSession());
+                startSession((CdiAppContextsService) ((WebappWebBeansContext) webBeansContext).getParent().getContextsService(), event);
             }
-            contextsService.startContext(SessionScoped.class, event.getSession());
+            startSession(contextsService, event);
         } catch (final Exception e) {
             logger.error(OWBLogConst.ERROR_0020, event.getSession());
             WebBeansUtil.throwRuntimeExceptions(e);
         }
+    }
+
+    /**
+     * In a cross context dispatch the session is created in the request of another web application, whose
+     * listeners don't know about the contexts of this one. They have to leave the thread with that request.
+     */
+    private static void startSession(final CdiAppContextsService service, final HttpSessionEvent event) {
+        if (service.getRequestContext(false) == null) {
+            CdiAppContextsService.pushRequestReleasable(service::removeThreadLocals);
+        }
+        service.startContext(SessionScoped.class, event.getSession());
     }
 
     /**
@@ -170,9 +181,11 @@ public class BeginWebBeansListener implements ServletContextListener, ServletReq
             logger.debug("Destroying a session with session id : [{0}]", event.getSession().getId());
         }
 
-        contextsService.endContext(SessionScoped.class, event.getSession());
-
-        WebBeansListenerHelper.destroyFakedRequest(this);
+        try {
+            contextsService.endContext(SessionScoped.class, event.getSession());
+        } finally {
+            WebBeansListenerHelper.destroyFakedRequest(this);
+        }
     }
 
     @Override
