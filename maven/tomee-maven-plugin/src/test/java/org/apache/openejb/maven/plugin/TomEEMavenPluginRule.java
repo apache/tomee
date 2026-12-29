@@ -40,10 +40,13 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -234,9 +237,10 @@ public class TomEEMavenPluginRule implements MethodRule {
         tomEEMojo.config = new File(tomEEMojo.catalinaBase.getPath() + "-conf");
         tomEEMojo.lib = new File(tomEEMojo.catalinaBase.getPath() + "-lib");
 
-        tomEEMojo.tomeeHttpPort = Integer.toString(NetworkUtil.getNextAvailablePort());
-        tomEEMojo.tomeeAjpPort = Integer.toString(NetworkUtil.getNextAvailablePort());
-        tomEEMojo.tomeeShutdownPort = Integer.toString(NetworkUtil.getNextAvailablePort());
+        final Collection<Integer> ports = new HashSet<>();
+        tomEEMojo.tomeeHttpPort = nextPort(ports);
+        tomEEMojo.tomeeAjpPort = nextPort(ports);
+        tomEEMojo.tomeeShutdownPort = nextPort(ports);
         tomEEMojo.tomeeShutdownCommand = "SHUTDOWN";
         tomEEMojo.tomeeHost = "localhost";
 
@@ -283,6 +287,17 @@ public class TomEEMavenPluginRule implements MethodRule {
         }));
 
         return tomEEMojo;
+    }
+
+    /**
+     * TomEE binds these ports seconds after they were chosen, the shutdown port last. A port the
+     * system picked itself (0) can be given to any other process until then, or even returned twice
+     * here, so use distinct ones below the range the system picks from (32768 and up on Linux).
+     */
+    private static String nextPort(final Collection<Integer> used) {
+        final int port = NetworkUtil.getNextAvailablePort(20000 + ThreadLocalRandom.current().nextInt(10000), 32767, used);
+        used.add(port);
+        return Integer.toString(port);
     }
 
     protected static void destroy(final AbstractTomEEMojo run) {
