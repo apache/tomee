@@ -64,6 +64,7 @@ public class GenerateBoms {
     private final File boms;
     private final File dists;
     private final Repository repository;
+    private final GenerateSboms sboms;
 
     public GenerateBoms() {
         /*
@@ -90,6 +91,7 @@ public class GenerateBoms {
             final File group = artifact.getParentFile();
             final File repository = group.getParentFile();
             this.repository = new Repository(repository);
+            this.sboms = new GenerateSboms(this.repository, repository, dists);
         }
 
         Files.dir(project);
@@ -127,6 +129,7 @@ public class GenerateBoms {
         distributions.forEach(this::toBom);
         distributions.forEach(this::toApiBom);
         distributions.forEach(this::saveConfigs);
+        distributions.forEach(sboms::write);
     }
 
     private void saveConfigs(final Distribution distribution) {
