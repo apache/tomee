@@ -200,6 +200,10 @@ class GenerateSboms {
                     throw new IllegalStateException(vulnerability.getId() + " in vex.json affects " + affect.getRef()
                             + ", which is not in vex.json or not part of a distribution anymore");
                 }
+                // Each affect is expressed as a BOM-Link into the matching SBOM. Trivy needs these links to
+                // correlate the VEX with the SBOM it ships alongside. Note that Dependency-Track interprets a
+                // BOM-Link that targets the whole project as affecting the project, so it may suppress the
+                // finding against the unpatched upstream component; that is expected, the fix is backported.
                 for (final String link : links) {
                     final Vulnerability.Affect linked = new Vulnerability.Affect();
                     linked.setRef(link);
