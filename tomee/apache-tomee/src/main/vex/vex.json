@@ -1,0 +1,69 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.apache.tomee/opentelemetry-api-shade@${project.version}?type=jar",
+      "group": "org.apache.tomee",
+      "name": "opentelemetry-api-shade",
+      "version": "${project.version}",
+      "purl": "pkg:maven/org.apache.tomee/opentelemetry-api-shade@${project.version}?type=jar",
+      "pedigree": {
+        "ancestors": [
+          {
+            "type": "library",
+            "group": "io.opentelemetry",
+            "name": "opentelemetry-api",
+            "version": "${version.opentelemetry}",
+            "purl": "pkg:maven/io.opentelemetry/opentelemetry-api@${version.opentelemetry}?type=jar"
+          }
+        ],
+        "patches": [
+          {
+            "type": "backport",
+            "resolves": [
+              {
+                "type": "security",
+                "id": "CVE-2026-118259",
+                "references": [
+                  "https://github.com/open-telemetry/opentelemetry-java/pull/8914"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "bom-ref": "CVE-2026-118259",
+      "id": "CVE-2026-118259",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-118259"
+      },
+      "references": [
+        {
+          "id": "GHSA-ccrj-gw8r-854m",
+          "source": {
+            "name": "GitHub Advisories",
+            "url": "https://github.com/open-telemetry/opentelemetry-java/security/advisories/GHSA-ccrj-gw8r-854m"
+          }
+        }
+      ],
+      "description": "Quadratic CPU consumption when opentelemetry-api parses W3C tracestate headers",
+      "analysis": {
+        "state": "resolved",
+        "detail": "TomEE ships opentelemetry-api ${version.opentelemetry} as opentelemetry-api-shade, with the fix of opentelemetry-api 1.67.0 backported (https://github.com/open-telemetry/opentelemetry-java/pull/8914)."
+      },
+      "affects": [
+        {
+          "ref": "pkg:maven/org.apache.tomee/opentelemetry-api-shade@${project.version}?type=jar"
+        }
+      ]
+    }
+  ]
+}
