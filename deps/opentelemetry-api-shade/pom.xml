@@ -32,8 +32,10 @@
   <!--
     TomEE can't upgrade to a release with this fix (1.67.0). SmallRye OpenTelemetry 2.16.x, which implements MicroProfile
     Telemetry 2.2, is built with 1.66.0, and other OpenTelemetry libraries use internal classes that 1.67.0 doesn't have.
-    The fix is backported in src/patch/java:
+    The fixes are backported in src/patch/java:
     - CVE-2026-118259: https://github.com/open-telemetry/opentelemetry-java/pull/8914
+    - GHSA-rhhp-9w3f-775x: https://github.com/open-telemetry/opentelemetry-java/pull/9125
+    Backported fixes also have to be listed in tomee/apache-tomee/src/main/vex/vex.json.
     The packages are not relocated, because applications use this API.
   -->
 
