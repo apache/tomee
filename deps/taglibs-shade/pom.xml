@@ -106,15 +106,10 @@
               <createSourcesJar>true</createSourcesJar>
               <useBaseVersion>true</useBaseVersion>
               <createDependencyReducedPom>false</createDependencyReducedPom>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
+              </transformers>
               <relocations>
-                <relocation>
-                  <pattern>org.apache.bcel</pattern>
-                  <shadedPattern>openejb.shade.org.apache.bcel</shadedPattern>
-                </relocation>
-                <relocation>
-                  <pattern>org.apache.regexp</pattern>
-                  <shadedPattern>openejb.shade.org.apache.regexp</shadedPattern>
-                </relocation>
                 <relocation>
                   <pattern>org.apache.xalan</pattern>
                   <shadedPattern>openejb.shade.org.apache.xalan</shadedPattern>
@@ -148,6 +143,12 @@
                   </includes>
                   <excludes>
                     <exclude>META-INF/services/javax*</exclude>
+                    <!-- JSTL doesn't need the XSLTC compiler and it doesn't work with relocated packages -->
+                    <exclude>org/apache/xalan/xsltc/**</exclude>
+                    <exclude>org/apache/bcel/**</exclude>
+                    <exclude>org/apache/regexp/**</exclude>
+                    <exclude>java_cup/**</exclude>
+                    <exclude>META-INF/maven/org.apache.bcel/**</exclude>
                   </excludes>
                 </filter>
               </filters>
