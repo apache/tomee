@@ -167,7 +167,7 @@ class GenerateSboms {
                 .collect(Collectors.joining("\n", tomee.getBomRef() + "\n", "")));
         bom.setSerialNumber("urn:uuid:" + uuid);
 
-        for (final Component patched : vex.getComponents()) {
+        for (final Component patched : orEmpty(vex.getComponents())) {
             final Component component = components.get(patched.getBomRef());
             if (component != null) {
                 component.setPedigree(patched.getPedigree());
@@ -185,9 +185,16 @@ class GenerateSboms {
     void writeVex() {
         final String projectVersion = versions.getProperty("project.version");
 
-        for (final Vulnerability vulnerability : vex.getVulnerabilities()) {
-            final List<Vulnerability.Affect> affects = new ArrayList<>(vulnerability.getAffects());
-            for (final Vulnerability.Affect affect : vulnerability.getAffects()) {
+        for (final Component component : orEmpty(vex.getComponents())) {
+            if (!bomLinks.containsKey(component.getBomRef())) {
+                throw new IllegalStateException(component.getBomRef()
+                        + " in vex.json is not part of any distribution anymore");
+            }
+        }
+
+        for (final Vulnerability vulnerability : orEmpty(vex.getVulnerabilities())) {
+            final List<Vulnerability.Affect> affects = new ArrayList<>(orEmpty(vulnerability.getAffects()));
+            for (final Vulnerability.Affect affect : orEmpty(vulnerability.getAffects())) {
                 final List<String> links = bomLinks.get(affect.getRef());
                 if (links == null) {
                     throw new IllegalStateException(vulnerability.getId() + " in vex.json affects " + affect.getRef()
@@ -238,6 +245,11 @@ class GenerateSboms {
 
     private static UUID uuid(final String content) {
         return UUID.nameUUIDFromBytes(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // components, vulnerabilities and affects are optional in CycloneDX, so vex.json may omit them
+    private static <T> List<T> orEmpty(final List<T> list) {
+        return list == null ? List.of() : list;
     }
 
     private void save(final Bom bom, final File file) {
