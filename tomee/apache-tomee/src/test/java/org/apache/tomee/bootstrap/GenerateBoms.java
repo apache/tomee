@@ -118,6 +118,17 @@ public class GenerateBoms {
                     "Ensure the project has been built and the server zips exist prior to executing" +
                     " this generator.");
         }
+        // A stale distribution zip of another version left in target/ would be turned into an SBOM that overwrites
+        // the one attached to the current build. Fail fast instead; a clean build never trips this.
+        final String projectVersion = sboms.projectVersion();
+        for (final File zip : dists.listFiles()) {
+            if (zip.getName().startsWith("apache-tomee-") && zip.getName().endsWith(".zip")
+                    && !zip.getName().contains(projectVersion)) {
+                throw new IllegalStateException("Distribution " + zip.getName() + " does not contain the project"
+                        + " version " + projectVersion + "; a stale zip in target/ would attach the wrong SBOM."
+                        + " Run a clean build.");
+            }
+        }
         final List<Distribution> distributions = Stream.of(dists.listFiles())
                 .filter(file -> file.getName().endsWith(".zip"))
                 .filter(file -> file.getName().startsWith("apache-tomee-"))

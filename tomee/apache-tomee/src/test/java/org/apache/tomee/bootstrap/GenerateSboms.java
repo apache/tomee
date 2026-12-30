@@ -111,6 +111,10 @@ class GenerateSboms {
         }
     }
 
+    String projectVersion() {
+        return versions.getProperty("project.version");
+    }
+
     void write(final GenerateBoms.Distribution distribution) {
         final String projectVersion = versions.getProperty("project.version");
         final String classifier = distribution.getName().replace("tomee-", "");
