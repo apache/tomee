@@ -111,7 +111,7 @@ These rules apply for the blacklist:
 value `-`. This will open your system to the serialization vulnerability
 if you don't configure a whitelist!
 * If the blacklist is not configured its default value is
-`org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process`
+`org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process`
 so that for example the class
 `org.apache.commons.collections.functors.InvokerTransformer` cannot be
 deserialized.
@@ -181,7 +181,7 @@ serialization will work in the same way as it did with TomEE 1.7.3:
 [source,properties]
 ----
 tomee.serialization.class.whitelist = 
-tomee.serialization.class.blacklist = org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process
+tomee.serialization.class.blacklist = org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process
 ----
 
 Please note that with this configuration your server may be vulnerable

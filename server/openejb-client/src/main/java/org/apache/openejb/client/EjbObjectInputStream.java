@@ -104,7 +104,7 @@ public class EjbObjectInputStream extends ObjectInputStream {
         protected BlacklistClassResolver() {
             this(toArray(System.getProperty(
                 "tomee.serialization.class.blacklist",
-                "org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process")),
+                "org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process")),
                 toArray(System.getProperty("tomee.serialization.class.whitelist")));
         }
 

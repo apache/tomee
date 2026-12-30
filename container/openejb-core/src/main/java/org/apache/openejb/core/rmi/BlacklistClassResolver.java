@@ -25,7 +25,7 @@ public class BlacklistClassResolver {
     public static final BlacklistClassResolver DEFAULT = new BlacklistClassResolver(
         toArray(JavaSecurityManagers.getSystemProperty(
             "tomee.serialization.class.blacklist",
-            "org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process")),
+            "org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process")),
         toArray(JavaSecurityManagers.getSystemProperty("tomee.serialization.class.whitelist")));
 
 
