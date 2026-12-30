@@ -23,6 +23,9 @@ import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.FeatureContext;
 import jakarta.ws.rs.ext.Provider;
 import org.apache.openejb.loader.SystemInstance;
+import org.apache.openejb.util.classloader.Unwrappable;
+
+import java.util.function.Supplier;
 
 @Provider
 public class MPOpenTelemetryFilterRegistration implements DynamicFeature {
@@ -38,12 +41,33 @@ public class MPOpenTelemetryFilterRegistration implements DynamicFeature {
         }
 
         try {
-            final OpenTelemetryServerFilter serverFilter = CDI.current().select(OpenTelemetryServerFilter.class).get();
+            final OpenTelemetryServerFilter serverFilter = withApplicationClassLoader(
+                    () -> CDI.current().select(OpenTelemetryServerFilter.class).get());
             if (serverFilter != null) {
                 context.register(serverFilter);
             }
         } catch (IllegalStateException e) {
             // noop
+        }
+    }
+
+    /**
+     * Creating the filter creates the OpenTelemetry SDK of the application, which loads its extensions with the context
+     * class loader. During the deployment of JAX-RS applications that one is shared by all applications, and the JVM returns
+     * a class it has loaded once for every later application that has a class with the same name.
+     */
+    static <T> T withApplicationClassLoader(final Supplier<T> supplier) {
+        final Thread thread = Thread.currentThread();
+        final ClassLoader contextClassLoader = thread.getContextClassLoader();
+        if (!(contextClassLoader instanceof Unwrappable shared)) {
+            return supplier.get();
+        }
+
+        thread.setContextClassLoader(shared.unwrap());
+        try {
+            return supplier.get();
+        } finally {
+            thread.setContextClassLoader(contextClassLoader);
         }
     }
 }
