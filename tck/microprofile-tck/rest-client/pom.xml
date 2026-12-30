@@ -86,6 +86,8 @@
               <excludes>
                 <!-- JSONB tests run in a separate solo execution below -->
                 <exclude>org.eclipse.microprofile.rest.client.tck.jsonb.*</exclude>
+                <!-- CXF can deliver an event twice until 4.2.6, see CXF-9290 -->
+                <exclude>org.eclipse.microprofile.rest.client.tck.sse.BasicReactiveStreamsTest</exclude>
               </excludes>
             </configuration>
           </execution>
