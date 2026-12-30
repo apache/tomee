@@ -30,6 +30,13 @@
                 "references": [
                   "https://github.com/open-telemetry/opentelemetry-java/pull/8914"
                 ]
+              },
+              {
+                "type": "security",
+                "id": "GHSA-rhhp-9w3f-775x",
+                "references": [
+                  "https://github.com/open-telemetry/opentelemetry-java/pull/9125"
+                ]
               }
             ]
           }
@@ -58,6 +65,24 @@
       "analysis": {
         "state": "resolved",
         "detail": "TomEE ships opentelemetry-api ${version.opentelemetry} as opentelemetry-api-shade, with the fix of opentelemetry-api 1.67.0 backported (https://github.com/open-telemetry/opentelemetry-java/pull/8914)."
+      },
+      "affects": [
+        {
+          "ref": "pkg:maven/org.apache.tomee/opentelemetry-api-shade@${project.version}?type=jar"
+        }
+      ]
+    },
+    {
+      "bom-ref": "GHSA-rhhp-9w3f-775x",
+      "id": "GHSA-rhhp-9w3f-775x",
+      "source": {
+        "name": "GitHub Advisories",
+        "url": "https://github.com/open-telemetry/opentelemetry-java/security/advisories/GHSA-rhhp-9w3f-775x"
+      },
+      "description": "Excessive logging and CPU consumption when opentelemetry-api extracts crafted W3C baggage headers",
+      "analysis": {
+        "state": "resolved",
+        "detail": "TomEE ships opentelemetry-api ${version.opentelemetry} as opentelemetry-api-shade, with the fix of opentelemetry-api 1.69.0 backported (https://github.com/open-telemetry/opentelemetry-java/pull/9125)."
       },
       "affects": [
         {
