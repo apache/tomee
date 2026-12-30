@@ -1324,7 +1324,7 @@ The properties in this section are system properties. Unless noted otherwise, se
 
 |`+tomee.serialization.class.blacklist+`
 |comma-separated class/package prefixes, or *
-|`+org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process+`
+|`+org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process+`
 |Default list of packages/class names excluded from EJBd deserialization (EJB remoting, passivation, Quartz timer data...). Needs to be set on server and client sides. `-` effectively disables it. Read at class load. See link:ejbd-transport.html[Ejbd Transport].
 
 |`+tomee.serialization.class.whitelist+`

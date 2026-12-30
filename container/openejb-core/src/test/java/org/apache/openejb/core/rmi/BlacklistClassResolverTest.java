@@ -27,6 +27,7 @@ public class BlacklistClassResolverTest {
         assertTrue(BlacklistClassResolver.DEFAULT.isBlacklisted("org.codehaus.groovy.runtime.Foo"));
         assertTrue(BlacklistClassResolver.DEFAULT.isBlacklisted("org.apache.commons.collections.functors.Foo"));
         assertTrue(BlacklistClassResolver.DEFAULT.isBlacklisted("org.apache.xalan.Foo"));
+        assertTrue(BlacklistClassResolver.DEFAULT.isBlacklisted("openejb.shade.org.apache.xalan.Foo"));
     }
 
     @Test

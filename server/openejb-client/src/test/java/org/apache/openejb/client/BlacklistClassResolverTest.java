@@ -33,6 +33,8 @@ public class BlacklistClassResolverTest {
         Assert.assertFalse(new EjbObjectInputStream.BlacklistClassResolver().isBlacklisted("[[Z"));
         Assert.assertTrue(new EjbObjectInputStream.BlacklistClassResolver().isBlacklisted("[Ljava.lang.Process;"));
         Assert.assertTrue(new EjbObjectInputStream.BlacklistClassResolver().isBlacklisted("java.lang.Process;"));
+        Assert.assertTrue(new EjbObjectInputStream.BlacklistClassResolver().isBlacklisted("org.apache.xalan.Foo"));
+        Assert.assertTrue(new EjbObjectInputStream.BlacklistClassResolver().isBlacklisted("openejb.shade.org.apache.xalan.Foo"));
     }
 
 }

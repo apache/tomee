@@ -34,7 +34,7 @@
         # arquillian adapter automatically activate ejbd for its own need, standalone instances can need customization like:
         # tomee.remote.support=true
         # tomee.serialization.class.whitelist =
-        # tomee.serialization.class.blacklist = org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,java.lang.Process
+        # tomee.serialization.class.blacklist = org.codehaus.groovy.runtime.,org.apache.commons.collections.functors.,org.apache.xalan,openejb.shade.org.apache.xalan,java.lang.Process
       </property>
     </configuration>
   </container>
