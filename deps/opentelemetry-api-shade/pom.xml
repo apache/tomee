@@ -34,6 +34,7 @@
     They are backported in src/patch/java:
     - CVE-2026-45292: https://github.com/open-telemetry/opentelemetry-java/pull/8380
     - CVE-2026-118259: https://github.com/open-telemetry/opentelemetry-java/pull/8914
+    Backported fixes also have to be listed in tomee/apache-tomee/src/main/vex/vex.json.
     The packages are not relocated, because applications use this API.
   -->
 

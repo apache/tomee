@@ -91,7 +91,7 @@ public class GenerateBoms {
             final File group = artifact.getParentFile();
             final File repository = group.getParentFile();
             this.repository = new Repository(repository);
-            this.sboms = new GenerateSboms(this.repository, repository, dists);
+            this.sboms = new GenerateSboms(this.repository, repository, dists, new File(tomee, "apache-tomee/src/main/vex/vex.json"));
         }
 
         Files.dir(project);
@@ -141,6 +141,7 @@ public class GenerateBoms {
         distributions.forEach(this::toApiBom);
         distributions.forEach(this::saveConfigs);
         distributions.forEach(sboms::write);
+        sboms.writeVex();
     }
 
     private void saveConfigs(final Distribution distribution) {

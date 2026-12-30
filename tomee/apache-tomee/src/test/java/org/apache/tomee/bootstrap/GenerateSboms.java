@@ -35,6 +35,7 @@ import org.cyclonedx.model.LicenseChoice;
 import org.cyclonedx.model.Metadata;
 import org.cyclonedx.model.OrganizationalEntity;
 import org.cyclonedx.model.license.Expression;
+import org.cyclonedx.model.vulnerability.Vulnerability;
 import org.cyclonedx.parsers.JsonParser;
 import org.cyclonedx.util.BomUtils;
 import org.cyclonedx.util.LicenseResolver;
@@ -43,6 +44,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -56,6 +58,8 @@ import java.util.UUID;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -66,7 +70,11 @@ import java.util.stream.Collectors;
  * checksums of that jar. The Maven coordinates come from {@link GenerateBoms},
  * licenses and suppliers from the poms in the local Maven repository.
  *
- * The output only depends on the distribution, builds stay reproducible.
+ * It also writes the VEX document `target/apache-tomee-[version]-vex.json` from
+ * `src/main/vex/vex.json`. That file states which vulnerabilities TomEE fixes itself,
+ * usually with a backport in a shaded jar, and has to be maintained by hand.
+ *
+ * The output only depends on the distributions, builds stay reproducible.
  */
 class GenerateSboms {
 
@@ -97,8 +105,15 @@ class GenerateSboms {
     private final File localRepository;
     private final File target;
     private final Properties versions = new Properties();
+    private final Bom vex;
+    private String vexSource;
 
-    GenerateSboms(final GenerateBoms.Repository repository, final File localRepository, final File target) {
+    /**
+     * Links to the SBOMs which contain a component of the VEX document, by the reference of the component
+     */
+    private final Map<String, List<String>> bomLinks = new TreeMap<>();
+
+    GenerateSboms(final GenerateBoms.Repository repository, final File localRepository, final File target, final File vex) {
         this.repository = repository;
         this.localRepository = localRepository;
         this.target = target;
@@ -109,6 +124,8 @@ class GenerateSboms {
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+
+        this.vex = readVex(vex);
     }
 
     String projectVersion() {
@@ -141,22 +158,86 @@ class GenerateSboms {
         final Dependency contents = new Dependency(tomee.getBomRef());
         components.keySet().forEach(ref -> contents.addDependency(new Dependency(ref)));
 
-        final Metadata metadata = new Metadata();
-        metadata.setTimestamp(Date.from(Instant.parse(versions.getProperty("project.build.outputTimestamp"))));
-        metadata.setComponent(tomee);
-        metadata.setManufacturer(apache());
-        metadata.setSupplier(apache());
-
         final Bom bom = new Bom();
-        bom.setMetadata(metadata);
+        bom.setMetadata(metadata(tomee));
         bom.setComponents(new ArrayList<>(components.values()));
         bom.addDependency(contents);
-        bom.setSerialNumber("urn:uuid:" + UUID.nameUUIDFromBytes(components.values().stream()
+        final UUID uuid = uuid(components.values().stream()
                 .map(component -> component.getBomRef() + component.getHashes().get(0).getValue())
-                .collect(Collectors.joining("\n", tomee.getBomRef() + "\n", ""))
-                .getBytes(StandardCharsets.UTF_8)));
+                .collect(Collectors.joining("\n", tomee.getBomRef() + "\n", "")));
+        bom.setSerialNumber("urn:uuid:" + uuid);
+
+        for (final Component patched : vex.getComponents()) {
+            final Component component = components.get(patched.getBomRef());
+            if (component != null) {
+                component.setPedigree(patched.getPedigree());
+                bomLinks.computeIfAbsent(patched.getBomRef(), key -> new ArrayList<>())
+                        .add("urn:cdx:" + uuid + "/1#" + URLEncoder.encode(patched.getBomRef(), StandardCharsets.UTF_8));
+            }
+        }
 
         save(bom, new File(target, "apache-tomee-" + projectVersion + "-" + classifier + "-cyclonedx.json"));
+    }
+
+    /**
+     * Has to be called after all SBOMs are written, the VEX document links to them.
+     */
+    void writeVex() {
+        final String projectVersion = versions.getProperty("project.version");
+
+        for (final Vulnerability vulnerability : vex.getVulnerabilities()) {
+            final List<Vulnerability.Affect> affects = new ArrayList<>(vulnerability.getAffects());
+            for (final Vulnerability.Affect affect : vulnerability.getAffects()) {
+                final List<String> links = bomLinks.get(affect.getRef());
+                if (links == null) {
+                    throw new IllegalStateException(vulnerability.getId() + " in vex.json affects " + affect.getRef()
+                            + ", which is not in vex.json or not part of a distribution anymore");
+                }
+                for (final String link : links) {
+                    final Vulnerability.Affect linked = new Vulnerability.Affect();
+                    linked.setRef(link);
+                    affects.add(linked);
+                }
+            }
+            vulnerability.setAffects(affects);
+        }
+
+        final Component tomee = new Component();
+        tomee.setType(Component.Type.APPLICATION);
+        tomee.setGroup("org.apache.tomee");
+        tomee.setName("apache-tomee");
+        tomee.setVersion(projectVersion);
+        tomee.setPurl("pkg:maven/org.apache.tomee/apache-tomee@" + projectVersion);
+        tomee.setBomRef(tomee.getPurl());
+
+        vex.setMetadata(metadata(tomee));
+        vex.setSerialNumber("urn:uuid:" + uuid(vexSource + bomLinks));
+        save(vex, new File(target, "apache-tomee-" + projectVersion + "-vex.json"));
+    }
+
+    private Bom readVex(final File file) {
+        try {
+            final Matcher matcher = Pattern.compile("\\$\\{[^}]+}").matcher(java.nio.file.Files.readString(file.toPath()));
+            vexSource = matcher.replaceAll(match -> Matcher.quoteReplacement(resolve(match.group())));
+            return new JsonParser().parse(vexSource.getBytes(StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (final ParseException e) {
+            throw new IllegalStateException("Cannot read " + file, e);
+        }
+    }
+
+    private Metadata metadata(final Component component) {
+        final Metadata metadata = new Metadata();
+        metadata.setTimestamp(Date.from(Instant.parse(versions.getProperty("project.build.outputTimestamp"))));
+        metadata.setComponent(component);
+        metadata.setManufacturer(apache());
+        metadata.setSupplier(apache());
+        return metadata;
+    }
+
+    private static UUID uuid(final String content) {
+        return UUID.nameUUIDFromBytes(content.getBytes(StandardCharsets.UTF_8));
     }
 
     private void save(final Bom bom, final File file) {
@@ -164,13 +245,13 @@ class GenerateSboms {
             final String json = BomGeneratorFactory.createJson(SPEC_VERSION, bom).toJsonString();
             final List<ParseException> errors = new JsonParser().validate(json, SPEC_VERSION);
             if (!errors.isEmpty()) {
-                throw new IllegalStateException("Invalid SBOM " + file.getName() + ": " + errors);
+                throw new IllegalStateException("Invalid document " + file.getName() + ": " + errors);
             }
             java.nio.file.Files.write(file.toPath(), json.getBytes(StandardCharsets.UTF_8));
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         } catch (final GeneratorException e) {
-            throw new IllegalStateException("Cannot generate SBOM " + file.getName(), e);
+            throw new IllegalStateException("Cannot generate " + file.getName(), e);
         }
     }
 
