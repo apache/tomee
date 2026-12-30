@@ -91,7 +91,7 @@ class GenerateSboms {
             Map.entry("org.apache.tomee:jakartaee-api", "Apache-2.0 AND EPL-2.0"), // repackaged Jakarta API classes and schemas, see its META-INF/NOTICE.md
             Map.entry("org.apache.openjpa:openjpa", "Apache-2.0 AND CDDL-1.0 AND EPL-1.0 AND EPL-2.0"), // JPA/Jakarta Persistence schemas, see its META-INF/NOTICE
             Map.entry("org.apache.tomee:openejb-jee", "Apache-2.0 AND CDDL-1.0"), // Java EE schemas, see its META-INF/NOTICE
-            Map.entry("org.apache.myfaces.core:myfaces-impl", "Apache-2.0 AND CDDL-1.0")); // bundles Facelets, see its META-INF/licenses
+            Map.entry("org.apache.myfaces.core:myfaces-impl", "Apache-2.0 AND CDDL-1.0 AND EPL-2.0")); // bundles Facelets + glassfish's CDDL schemas; the EE 11 Jakarta schemas keep their EPL-2.0 header
 
     private final GenerateBoms.Repository repository;
     private final File localRepository;
