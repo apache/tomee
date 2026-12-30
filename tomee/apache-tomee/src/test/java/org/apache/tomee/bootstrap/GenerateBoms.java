@@ -465,7 +465,8 @@ public class GenerateBoms {
          */
         public Artifact from(final File jar) {
             if (jar.getName().equals("commons-daemon.jar")) {
-                return new Artifact("commons-daemon", "commons-daemon", "1.1.0", null);
+                // Tomcat's copy has no version in the file name
+                return new Artifact("commons-daemon", "commons-daemon", readManifest(jar, "Implementation-Version"), null);
             }
 
             if (jar.getName().equals("tomcat-juli.jar")) {
@@ -553,7 +554,7 @@ public class GenerateBoms {
              * Tomcat downloads this directly from the eclipse website, hence the wrong version.
              * To actually determine the version we must look at the Jars manifest. */
             if (jar.getName().startsWith("ecj-")) {
-                String version = readBundleVersion(jar);
+                String version = readManifest(jar, "Bundle-Version");
                 Objects.requireNonNull(version, "ECJ version could not be read");
 
                 // e.g. Bundle-Version is 3.33.0.v20230218-1114 but version deployed to maven central is 3.33.0
@@ -617,9 +618,9 @@ public class GenerateBoms {
             throw new IllegalStateException(jar.getName());
         }
 
-        private String readBundleVersion(final File jar) {
+        private String readManifest(final File jar, final String attribute) {
             try (JarFile jarFile = new JarFile(jar)) {
-                return jarFile.getManifest().getMainAttributes().getValue("Bundle-Version");
+                return jarFile.getManifest().getMainAttributes().getValue(attribute);
             } catch (IOException e) {
                 return null;
             }
