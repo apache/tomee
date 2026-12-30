@@ -74,17 +74,24 @@ class GenerateSboms {
     private static final String APACHE_LICENSE = "Apache-2.0";
 
     /**
-     * SPDX expressions for artifacts whose pom has no exact license name. ATR reports unknown names as Category X.
+     * Reviewed SPDX expressions for artifacts whose pom has no exact license name, or only names the
+     * ASF license although the jar bundles third-party content under other licenses. ATR reports
+     * unknown names as Category X. Each expression follows the license the artifact's own
+     * META-INF/NOTICE elects; everything not listed here keeps the license declared in its pom.
      */
-    private static final Map<String, String> LICENSES = Map.of(
-            "org.apache.tomcat:tomcat-servlet-api", "Apache-2.0 AND CDDL-1.0 AND EPL-2.0", // schemas, see its META-INF/LICENSE
-            "org.apache.xbean:xbean-asm9-shaded", "Apache-2.0 AND BSD-3-Clause", // contains ASM
-            "org.bouncycastle:bcpkix-jdk18on", "MIT",
-            "org.bouncycastle:bcprov-jdk18on", "MIT",
-            "org.bouncycastle:bcutil-jdk18on", "MIT",
-            "org.cryptacular:cryptacular", "Apache-2.0 OR LGPL-3.0-only",
-            "org.hsqldb:hsqldb", "BSD-3-Clause",
-            "org.objectweb.howl:howl", "BSD-2-Clause");
+    private static final Map<String, String> LICENSES = Map.ofEntries(
+            Map.entry("org.apache.tomcat:tomcat-servlet-api", "Apache-2.0 AND CDDL-1.0 AND EPL-2.0"), // schemas, see its META-INF/LICENSE
+            Map.entry("org.apache.xbean:xbean-asm9-shaded", "Apache-2.0 AND BSD-3-Clause"), // contains ASM
+            Map.entry("org.bouncycastle:bcpkix-jdk18on", "MIT"),
+            Map.entry("org.bouncycastle:bcprov-jdk18on", "MIT"),
+            Map.entry("org.bouncycastle:bcutil-jdk18on", "MIT"),
+            Map.entry("org.cryptacular:cryptacular", "Apache-2.0 OR LGPL-3.0-only"),
+            Map.entry("org.hsqldb:hsqldb", "BSD-3-Clause"),
+            Map.entry("org.objectweb.howl:howl", "BSD-2-Clause"),
+            Map.entry("org.apache.tomee:jakartaee-api", "Apache-2.0 AND EPL-2.0"), // repackaged Jakarta API classes and schemas, see its META-INF/NOTICE.md
+            Map.entry("org.apache.openjpa:openjpa", "Apache-2.0 AND CDDL-1.0"), // JPA schemas, see its META-INF/NOTICE
+            Map.entry("org.apache.tomee:openejb-jee", "Apache-2.0 AND CDDL-1.0"), // Java EE schemas, see its META-INF/NOTICE
+            Map.entry("org.apache.myfaces.core:myfaces-impl", "Apache-2.0 AND CDDL-1.0")); // bundles Facelets, see its META-INF/licenses
 
     private final GenerateBoms.Repository repository;
     private final File localRepository;
