@@ -33,6 +33,7 @@ import org.apache.webbeans.intercept.InterceptorResolutionService;
 import org.apache.webbeans.portable.InjectionTargetImpl;
 import org.apache.webbeans.proxy.NormalScopeProxyFactory;
 
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.InjectionException;
@@ -50,7 +51,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -61,12 +61,7 @@ public abstract class CdiResourceProvider implements ResourceProvider {
 
     public static final String INSTANCE_KEY = CdiResourceProvider.class.getName() + ".instance";
 
-    // the CDI method validation interceptors of Apache BVal and Hibernate Validator, and the MP-JWT interceptor
-    // replacing BVal's: it keeps the constraints validating the JWT out of parameter and return value validation
-    private static final Collection<String> VALIDATION_INTERCEPTORS = Arrays.asList(
-            "org.apache.bval.cdi.BValInterceptor", "org.hibernate.validator.cdi.internal.interceptor.ValidationInterceptor",
-            "org.apache.tomee.microprofile.jwt.bval.BValInterceptor");
-
+    private final Set<Method> interceptedMethods = new HashSet<>();
     protected final Collection<Injection> injections;
     protected final Context context;
     protected final WebBeansContext webbeansContext;
@@ -81,7 +76,6 @@ public abstract class CdiResourceProvider implements ResourceProvider {
     protected final BeanManagerImpl bm;
     protected final Bean<?> bean;
     protected Constructor<?> constructor;
-    private final boolean validatedByCdi;
 
     public CdiResourceProvider(final ClassLoader loader, final Class<?> clazz, final Collection<Injection> injectionCollection, final Context initialContext, final WebBeansContext owbCtx) {
         this(loader, clazz, injectionCollection, initialContext, owbCtx, true);
@@ -133,37 +127,30 @@ public abstract class CdiResourceProvider implements ResourceProvider {
             }
         }
 
-        findContexts(clazz);
-        validatedByCdi = hasValidationInterceptor();
+        collectMetadata(clazz);
     }
 
-    /**
-     * @return {@code true} when CDI validates method parameters and return values.
-     * Resource fields and properties are validated separately by JAX-RS.
-     */
-    public boolean isValidatedByCdi() {
-        return validatedByCdi;
+    boolean hasValidationInterceptor(final Method method) {
+        return interceptedMethods.contains(method);
     }
 
-    private boolean hasValidationInterceptor() {
-        if (!(bean instanceof InjectionTargetBean<?>)) {
-            return false;
-        }
-        final InterceptorResolutionService.BeanInterceptorInfo info = InjectionTargetImpl.class.cast(InjectionTargetBean.class.cast(bean).getInjectionTarget()).getInterceptorInfo();
-        if (info == null) {
-            return false;
-        }
-        for (final Interceptor<?> interceptor : info.getCdiInterceptors()) {
-            if (interceptor != null && interceptor.getBeanClass() != null && VALIDATION_INTERCEPTORS.contains(interceptor.getBeanClass().getName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void findContexts(final Class<?> clazz) {
+    private void collectMetadata(final Class<?> clazz) {
         if (bean instanceof InjectionTargetBean<?>) {
             final InterceptorResolutionService.BeanInterceptorInfo info = InjectionTargetImpl.class.cast(InjectionTargetBean.class.cast(bean).getInjectionTarget()).getInterceptorInfo();
+            // Jakarta Validation 3.1 section 11.3.3 specifies the CDI validation phase. A standalone
+            // provider may have no CDI integration, even when other interceptors apply to the method.
+            info.getBusinessMethodsInfo().forEach((method, chain) -> {
+                if (chain.getCdiInterceptors() == null) {
+                    return;
+                }
+                for (final Interceptor<?> interceptor : chain.getCdiInterceptors()) {
+                    final Priority priority = interceptor.getBeanClass().getAnnotation(Priority.class);
+                    if (priority != null && priority.value() == jakarta.interceptor.Interceptor.Priority.PLATFORM_AFTER + 800) {
+                        interceptedMethods.add(method);
+                        break;
+                    }
+                }
+            });
             for (final Interceptor<?> interceptor : info.getCdiInterceptors()) {
                 if (interceptor == null || interceptor.getBeanClass() == null) {
                     continue;

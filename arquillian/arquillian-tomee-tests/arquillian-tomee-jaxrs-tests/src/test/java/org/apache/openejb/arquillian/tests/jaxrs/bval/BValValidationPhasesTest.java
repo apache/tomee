@@ -16,9 +16,18 @@
  */
 package org.apache.openejb.arquillian.tests.jaxrs.bval;
 
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.RequestScoped;
+import jakarta.inject.Singleton;
+import jakarta.transaction.Transactional;
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
+import jakarta.validation.Payload;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.executable.ExecutableType;
 import jakarta.validation.executable.ValidateOnExecution;
@@ -73,6 +82,8 @@ public class BValValidationPhasesTest {
         return ShrinkWrap.create(WebArchive.class, "BValValidationPhasesTest.war")
             .addClass(BValValidationPhasesTest.class)
             .addClasses(ConstrainedReturnResource.class, ConstrainedSubResource.class, GetterResource.class,
+                SingletonProbe.class, DependentProbe.class, TransactionalResource.class,
+                DisabledCdiGetter.class, GetterContract.class, ValidationProbe.class, CountChecks.class, CheckCounter.class,
                 CdiGetterResource.class, CdiConstrainedReturnResource.class, Item.class,
                 NoExecutableValidationResource.class, NoGetterValidationResource.class, CdiNoGetterValidationResource.class,
                 NoMethodValidationGetterResource.class, GetterValidationResource.class, Unauthorized.class, UnauthorizedFilter.class,
@@ -168,9 +179,117 @@ public class BValValidationPhasesTest {
     }
 
     @Test
+    public void nullReturnValueOfPlainNotNullGetterIsInternalServerError() {
+        assertEquals(500, target().path("getter/null").request().get().getStatus());
+    }
+
+    @Test
     public void getterShapedResourceMethodOfCdiBeanIsInvokedOnce() {
         assertEquals("call-1", target().path("cdi-getter").request(MediaType.APPLICATION_JSON_TYPE)
             .get(Item[].class)[0].getName());
+    }
+
+    @Test
+    public void invalidReturnValueOfGetterShapedResourceMethodOfCdiBeanIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter/null").request().get().getStatus());
+    }
+
+    @Test
+    public void invalidCascadedReturnValueOfCdiGetterIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter").queryParam("invalid", true)
+            .request(MediaType.APPLICATION_JSON_TYPE).get().getStatus());
+    }
+
+    @Test
+    public void nullResponseOfNotNullCdiGetterIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter/null-response").request().get().getStatus());
+    }
+
+    @Test
+    public void invalidResponseEntityOfGetterShapedResourceMethodOfCdiBeanIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter/response").request(MediaType.APPLICATION_JSON_TYPE)
+            .get().getStatus());
+    }
+
+    @Test
+    public void validateOnExecutionNoneOfGetterShapedResourceMethodOfCdiBeanKeepsResourceValidation() {
+        assertEquals(400, target().path("disabled-cdi-getter").request().get().getStatus());
+    }
+
+    @Test
+    public void nonNullResponseViolatingPlainGetterConstraintIsInternalServerError() {
+        assertEquals(500, target().path("getter/invalid-wrapper").request().get().getStatus());
+    }
+
+    @Test
+    public void falseBooleanCdiGetterViolatesAssertTrue() {
+        assertEquals(500, target().path("cdi-getter/ready").request().get().getStatus());
+    }
+
+    @Test
+    public void invalidInheritedCdiGetterConstraintIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter/inherited").request().get().getStatus());
+    }
+
+    @Test
+    public void nonNullResponseViolatingWrapperConstraintIsInternalServerError() {
+        assertEquals(500, target().path("cdi-getter/invalid-wrapper").request().get().getStatus());
+    }
+
+    @Test
+    public void nonNullResponseDoesNotCascadeWithoutValid() {
+        assertEquals(200, target().path("cdi-getter/wrapper").request().get().getStatus());
+    }
+
+    @Test
+    public void emptyResponseSatisfiesNotNull() {
+        assertEquals(204, target().path("cdi-getter/empty").request().get().getStatus());
+    }
+
+    @Test
+    public void validResponseEntityOfCdiGetterIsOk() {
+        assertEquals(200, target().path("cdi-getter/valid-response").request().get().getStatus());
+    }
+
+    @Test
+    public void validateOnExecutionNoneSkipsResponseEntityValidation() {
+        assertEquals(200, target().path("cdi-getter/none-response").request().get().getStatus());
+    }
+
+    @Test
+    public void exceptionFromCdiGetterKeepsItsStatus() {
+        assertEquals(404, target().path("cdi-getter/missing").request().get().getStatus());
+    }
+
+    @Test
+    public void plainGetterCascadesExactlyOnce() {
+        assertEquals(1, target().path("getter/probe").request(MediaType.APPLICATION_JSON_TYPE)
+            .get(ValidationProbe.class).getChecks());
+    }
+
+    @Test
+    public void pseudoScopedCdiResourcesCascadeExactlyOnce() {
+        for (final String resource : List.of("dependent-probe", "singleton-probe")) {
+            assertEquals(resource, 1, target().path(resource).request(MediaType.APPLICATION_JSON_TYPE)
+                .get(ValidationProbe.class).getChecks());
+        }
+    }
+
+    @Test
+    public void transactionInterceptorDoesNotReplaceValidation() {
+        assertEquals(400, target().path("transactional").request().get().getStatus());
+    }
+
+    @Test
+    public void defaultCdiGetterCascadesExactlyOnce() {
+        assertEquals(1, target().path("cdi-getter/default-probe").request(MediaType.APPLICATION_JSON_TYPE)
+            .get(ValidationProbe.class).getChecks());
+    }
+
+    @Test
+    public void explicitlyValidatedCdiGetterCascadesExactlyOnce() {
+        assertEquals(1, target().path("cdi-getter/probe").request(MediaType.APPLICATION_JSON_TYPE)
+            .get(ValidationProbe.class).getChecks());
     }
 
     @Test
@@ -334,18 +453,221 @@ public class BValValidationPhasesTest {
         public List<Item> getItems() {
             return List.of(new Item(invalid ? null : "call-" + ++calls));
         }
+
+        @GET
+        @Path("null")
+        @NotNull
+        public String getNull() {
+            return null;
+        }
+
+        @GET
+        @Path("invalid-wrapper")
+        @Null
+        public Response getInvalidWrapper() {
+            return Response.noContent().build();
+        }
+
+        @GET
+        @Path("probe")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe getProbe() {
+            return new ValidationProbe();
+        }
+    }
+
+    public interface GetterContract {
+        @GET
+        @Path("inherited")
+        @Size(max = 3)
+        String getURL();
+    }
+
+    @Constraint(validatedBy = CheckCounter.class)
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.FIELD)
+    public @interface CountChecks {
+        String message() default "validation probe";
+        Class<?>[] groups() default {};
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    public static class CheckCounter implements ConstraintValidator<CountChecks, Runnable> {
+        @Override
+        public boolean isValid(final Runnable onCheck, final ConstraintValidatorContext context) {
+            // A property getter may be read several times within a single validation pass.
+            onCheck.run();
+            return true;
+        }
+    }
+
+    public static class ValidationProbe {
+        private int checks;
+
+        @CountChecks
+        private final Runnable onCheck = () -> checks++;
+
+        public int getChecks() {
+            return checks;
+        }
+
+        public void setChecks(final int checks) {
+            this.checks = checks;
+        }
     }
 
     @Path("cdi-getter")
     @RequestScoped
-    public static class CdiGetterResource {
+    public static class CdiGetterResource implements GetterContract {
+        @QueryParam("invalid")
+        private boolean invalid;
+
         private int calls;
 
         @GET
         @Valid
         @Produces(MediaType.APPLICATION_JSON)
         public List<Item> getItems() {
-            return List.of(new Item("call-" + ++calls));
+            return List.of(new Item(invalid ? null : "call-" + ++calls));
+        }
+
+        @GET
+        @Path("null")
+        @NotNull
+        public String getNull() {
+            return null;
+        }
+
+        @GET
+        @Path("null-response")
+        @NotNull
+        public Response getNullResponse() {
+            return null;
+        }
+
+        @GET
+        @Path("response")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public Response getResponse() {
+            return Response.ok(new Item(null)).build();
+        }
+
+        @GET
+        @Path("ready")
+        @AssertTrue
+        @Produces(MediaType.TEXT_PLAIN)
+        public boolean isReady() {
+            return false;
+        }
+
+        @Override
+        public String getURL() {
+            return "too long";
+        }
+
+        @GET
+        @Path("invalid-wrapper")
+        @Null
+        public Response getInvalidWrapper() {
+            return Response.noContent().build();
+        }
+
+        @GET
+        @Path("wrapper")
+        @NotNull
+        public Response getWrapper() {
+            return Response.ok(new Item(null), MediaType.APPLICATION_JSON_TYPE).build();
+        }
+
+        @GET
+        @Path("empty")
+        @NotNull
+        public Response getEmpty() {
+            return Response.noContent().build();
+        }
+
+        @GET
+        @Path("valid-response")
+        @Valid
+        public Response getValidResponse() {
+            return Response.ok(new Item("ok"), MediaType.APPLICATION_JSON_TYPE).build();
+        }
+
+        @GET
+        @Path("default-probe")
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe getDefaultProbe() {
+            return new ValidationProbe();
+        }
+
+        @GET
+        @Path("probe")
+        @Valid
+        @ValidateOnExecution(type = ExecutableType.GETTER_METHODS)
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe getProbe() {
+            return new ValidationProbe();
+        }
+
+        @GET
+        @Path("none-response")
+        @Valid
+        @ValidateOnExecution(type = ExecutableType.NONE)
+        public Response getDisabledResponse() {
+            return Response.ok(new Item(null), MediaType.APPLICATION_JSON_TYPE).build();
+        }
+
+        @GET
+        @Path("missing")
+        @NotNull
+        public String getMissing() {
+            throw new NotFoundException();
+        }
+    }
+
+    @Path("dependent-probe")
+    @Dependent
+    public static class DependentProbe {
+        @GET
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe probe() {
+            return new ValidationProbe();
+        }
+    }
+
+    @Path("singleton-probe")
+    @Singleton
+    public static class SingletonProbe {
+        @GET
+        @Valid
+        @Produces(MediaType.APPLICATION_JSON)
+        public ValidationProbe probe() {
+            return new ValidationProbe();
+        }
+    }
+
+    @Path("transactional")
+    @RequestScoped
+    @Transactional
+    public static class TransactionalResource {
+        @GET
+        public String echo(@QueryParam("value") @NotNull final String value) {
+            return "ok";
+        }
+    }
+
+    @Path("disabled-cdi-getter")
+    @RequestScoped
+    public static class DisabledCdiGetter {
+        @GET
+        @NotNull
+        @ValidateOnExecution(type = ExecutableType.NONE)
+        public String getNone() {
+            return null;
         }
     }
 

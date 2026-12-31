@@ -94,6 +94,7 @@ import org.apache.webbeans.config.WebBeansContext;
 import org.apache.webbeans.container.BeanManagerImpl;
 import org.apache.webbeans.context.creational.CreationalContextImpl;
 import org.apache.webbeans.proxy.NormalScopeProxyFactory;
+import org.apache.webbeans.proxy.OwbInterceptorProxy;
 import org.apache.webbeans.proxy.OwbNormalScopeProxy;
 
 import jakarta.enterprise.context.Dependent;
@@ -113,8 +114,6 @@ import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
-import jakarta.validation.executable.ExecutableType;
-import jakarta.validation.executable.ValidateOnExecution;
 import jakarta.validation.metadata.MethodDescriptor;
 import jakarta.ws.rs.ConstrainedTo;
 import jakarta.ws.rs.ApplicationPath;
@@ -1162,11 +1161,15 @@ public class CxfRsHttpListener implements RsHttpListener {
         }
         if (bvalActive) { // bval doesn't need the actual instance so faking it to avoid to lookup the bean
             final BeanValidationProvider provider = new BeanValidationProvider(); // todo: close the factory
-            ValidatorFactory validatorFactory = Validation.buildDefaultValidatorFactory();
+            final var configuration = Validation.byDefaultProvider().configure();
+            final var bootstrap = configuration.getBootstrapConfiguration();
+            final ExecutableValidationPolicy policy = new ExecutableValidationPolicy(bootstrap.isExecutableValidationEnabled(),
+                    bootstrap.getDefaultValidatedExecutableTypes());
+            final ValidatorFactory validatorFactory = configuration.buildValidatorFactory();
             final Validator validator = validatorFactory.getValidator();
             // resource methods shaped like getters are not properties of the resource to read during its validation
             final Validator resourceValidator = validatorFactory.usingContext()
-                    .traversableResolver(new ResourceMethodTraversableResolver(validatorFactory.getTraversableResolver()))
+                    .traversableResolver(new ResourceMethodTraversableResolver(validatorFactory.getTraversableResolver(), policy))
                     .getValidator();
 
             final BeanValidationInInterceptor in = new JAXRSBeanValidationInInterceptor() {
@@ -1182,7 +1185,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                     }
 
                     final Method method = getServiceMethod(message);
-                    if (method == null || !isExecutableValidationDisabled(method)) {
+                    if (method == null || !policy.isDisabled(method)) {
                         super.handleMessage(message);
                         return;
                     }
@@ -1192,7 +1195,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                     final Object resourceInstance = getServiceObject(message);
                     if (resourceInstance != null && !isEjbResource(message)) {
                         message.getExchange().put(PojoInvoker.RequestValidation.class,
-                                () -> validateResource(resourceValidator, resourceInstance));
+                                () -> validateResource(resourceValidator, validationTarget(message, resourceInstance)));
                     }
                 }
 
@@ -1206,9 +1209,10 @@ public class CxfRsHttpListener implements RsHttpListener {
                     // CXF injects fields in JAXRSInvoker, after PRE_INVOKE. Jakarta REST 4.0 section 7.6 orders
                     // resource validation after injection and before method parameter validation.
                     message.getExchange().put(PojoInvoker.RequestValidation.class, () -> {
-                        validateResource(resourceValidator, resourceInstance);
-                        if (!isValidatedByCdi(message)) {
-                            super.handleValidation(message, resourceInstance, method, arguments);
+                        final Object target = validationTarget(message, resourceInstance);
+                        validateResource(resourceValidator, target);
+                        if (!isValidatedByCdi(message, method, policy)) {
+                            super.handleValidation(message, target, method, arguments);
                         }
                     });
                 }
@@ -1220,6 +1224,10 @@ public class CxfRsHttpListener implements RsHttpListener {
             final BeanValidationOutInterceptor out = new JAXRSBeanValidationOutInterceptor() {
                 @Override
                 protected Object getServiceObject(final Message message) {
+                    final ValidationTarget target = message.getExchange().get(ValidationTarget.class);
+                    if (target != null && target.operation() == message.getExchange().get(OperationResourceInfo.class)) {
+                        return target.instance();
+                    }
                     return CxfRsHttpListener.this.getServiceObject(message);
                 }
 
@@ -1233,7 +1241,7 @@ public class CxfRsHttpListener implements RsHttpListener {
 
                 @Override
                 protected void handleValidation(final Message message, final Object resourceInstance, final Method method, final List<Object> arguments) {
-                    if (arguments.size() != 1) {
+                    if (arguments.size() != 1 || policy.isDisabled(method)) {
                         return;
                     }
 
@@ -1253,7 +1261,7 @@ public class CxfRsHttpListener implements RsHttpListener {
                         return;
                     }
 
-                    final boolean validatedByCdi = isValidatedByCdi(message);
+                    final boolean validatedByCdi = isValidatedByCdi(message, method, policy);
                     final Response response = arguments.get(0) instanceof Response result && Response.class.isAssignableFrom(method.getReturnType())
                             ? result : null;
                     if (validatedByCdi && response == null) {
@@ -1454,9 +1462,6 @@ public class CxfRsHttpListener implements RsHttpListener {
     }
 
     /**
-     * A resource that is a CDI bean intercepted by the CDI validation interceptor is validated on invocation already.
-     */
-    /**
      * Bean Validation cannot validate a resource class whose methods carry constraints on the MicroProfile JWT of
      * the caller, MP-JWT validates its resource methods itself.
      */
@@ -1465,34 +1470,35 @@ public class CxfRsHttpListener implements RsHttpListener {
         return ori != null && MicroProfileJwtConstraints.isPresent(ori.getClassResourceInfo().getServiceClass());
     }
 
-        private boolean isValidatedByCdi(final Message message) {
+    private boolean isValidatedByCdi(final Message message, final Method method, final ExecutableValidationPolicy policy) {
         final OperationResourceInfo ori = message.getExchange().get(OperationResourceInfo.class);
         if (ori == null || !ori.getClassResourceInfo().isRoot()) {
             return false;
         }
-        return ori.getClassResourceInfo().getResourceProvider() instanceof CdiResourceProvider provider && provider.isValidatedByCdi();
+        final ValidationTarget target = message.getExchange().get(ValidationTarget.class);
+        return target != null && target.intercepted() && policy.isValidated(method)
+                && ori.getClassResourceInfo().getResourceProvider() instanceof CdiResourceProvider provider
+                && provider.hasValidationInterceptor(method);
     }
 
-    /**
-     * The state of a normal-scoped resource lives in its contextual instance, not in the client proxy CXF gets.
-     */
-    private Object contextualInstance(final Object resourceInstance) {
-        final Object instance = resourceInstance instanceof OwbNormalScopeProxy
-                ? NormalScopeProxyFactory.unwrapInstance(resourceInstance) : resourceInstance;
-        return ClassHelper.getRealObject(instance);
+    private record ValidationTarget(OperationResourceInfo operation, Object instance, boolean intercepted) {
+    }
+
+    // Resolve once after injection. Proxy overrides can erase generic return types, and the original
+    // scope may no longer be active by the time the response is validated.
+    private Object validationTarget(final Message message, final Object resource) {
+        final Object instance = resource instanceof OwbNormalScopeProxy ? NormalScopeProxyFactory.unwrapInstance(resource) : resource;
+        final Object target = ClassHelper.getRealObject(instance);
+        final Exchange exchange = message.getExchange();
+        exchange.put(ValidationTarget.class, new ValidationTarget(exchange.get(OperationResourceInfo.class), target, instance instanceof OwbInterceptorProxy));
+        return target;
     }
 
     private void validateResource(final Validator validator, final Object resourceInstance) {
-        final Set<ConstraintViolation<Object>> violations = validator.validate(contextualInstance(resourceInstance));
+        final Set<ConstraintViolation<Object>> violations = validator.validate(resourceInstance);
         if (!violations.isEmpty()) {
             throw new ConstraintViolationException(violations);
         }
-    }
-
-    private boolean isExecutableValidationDisabled(final Method method) {
-        final ValidateOnExecution validateOnExecution = method.getAnnotation(ValidateOnExecution.class);
-        return validateOnExecution != null && validateOnExecution.type().length == 1
-                && validateOnExecution.type()[0] == ExecutableType.NONE;
     }
 
     /**
