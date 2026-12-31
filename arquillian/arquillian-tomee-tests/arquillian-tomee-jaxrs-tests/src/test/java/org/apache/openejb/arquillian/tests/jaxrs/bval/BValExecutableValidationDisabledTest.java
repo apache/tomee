@@ -56,14 +56,14 @@ public class BValExecutableValidationDisabledTest {
     @Deployment(name = "none", testable = false)
     public static WebArchive none() {
         return ShrinkWrap.create(WebArchive.class, "BValExecutableValidationNoneTest.war")
-            .addClass(NoneResource.class)
+            .addClass(BValExecutableValidationDisabledTest.class) // includes both resources
             .addAsWebInfResource(new StringAsset("<beans bean-discovery-mode=\"annotated\" />"), "beans.xml");
     }
 
     @Deployment(name = "disabled", testable = false)
     public static WebArchive disabled() {
         return ShrinkWrap.create(WebArchive.class, "BValExecutableValidationDisabledTest.war")
-            .addClass(DefaultResource.class)
+            .addClass(BValExecutableValidationDisabledTest.class) // includes both resources
             .addAsResource(new StringAsset(
                 "<validation-config xmlns=\"https://jakarta.ee/xml/ns/validation/configuration\" version=\"3.0\">"
                     + "<executable-validation enabled=\"false\" /></validation-config>"), "META-INF/validation.xml")
@@ -72,23 +72,23 @@ public class BValExecutableValidationDisabledTest {
 
     @Test
     public void validateOnExecutionNoneOfTypeKeepsGetterValidation() {
-        assertOnlyGetterIsValidated(none);
+        assertOnlyGetterIsValidated(none, "none");
     }
 
     @Test
     public void executableValidationDisabledInValidationXmlKeepsGetterValidation() {
-        assertOnlyGetterIsValidated(disabled);
+        assertOnlyGetterIsValidated(disabled, "default");
     }
 
-    private static void assertOnlyGetterIsValidated(final URL base) {
-        final WebTarget target = ClientBuilder.newClient().target(base.toExternalForm()).path("resource");
+    private static void assertOnlyGetterIsValidated(final URL base, final String resource) {
+        final WebTarget target = ClientBuilder.newClient().target(base.toExternalForm()).path(resource);
         assertEquals(400, target.path("getter").queryParam("invalid", true).request().get().getStatus());
         assertEquals(200, target.path("getter").request().get().getStatus());
         // neither the parameter nor the return value is validated
         assertEquals(204, target.path("method").request().get().getStatus());
     }
 
-    @Path("resource")
+    @Path("default")
     @RequestScoped
     public static class DefaultResource {
         @QueryParam("invalid")
@@ -109,7 +109,7 @@ public class BValExecutableValidationDisabledTest {
         }
     }
 
-    @Path("resource")
+    @Path("none")
     @RequestScoped
     @ValidateOnExecution(type = ExecutableType.NONE)
     public static class NoneResource {
