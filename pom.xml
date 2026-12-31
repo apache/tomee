@@ -222,7 +222,7 @@
     <!-- we currently rely on Mail Impl. from Geronimo, this might change in the future -->
     <version.geronimo-mail_2.1_provider>1.2.0</version.geronimo-mail_2.1_provider>
     <version.johnzon>2.2.0</version.johnzon>
-    <version.myfaces>4.1.4</version.myfaces>
+    <version.myfaces>4.1.5</version.myfaces>
     <version.openjpa>4.3.0</version.openjpa>
     <version.openwebbeans>4.1.2-SNAPSHOT</version.openwebbeans>
     <!-- org.eclipse -->
@@ -912,6 +912,18 @@
     </profile>
   </profiles>
   <repositories>
+    <!-- TODO remove once MyFaces 4.1.5 is released -->
+    <repository>
+      <id>myfaces-4.1.5-staging</id>
+      <name>Apache MyFaces 4.1.5 Staging</name>
+      <url>https://repository.apache.org/content/repositories/orgapachemyfaces-1302/</url>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+    </repository>
     <repository>
       <id>apache-snapshots</id>
       <name>Apache Snapshots Repository</name>
