@@ -32,6 +32,7 @@ import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +92,7 @@ public class GenerateBoms {
             final File group = artifact.getParentFile();
             final File repository = group.getParentFile();
             this.repository = new Repository(repository);
-            this.sboms = new GenerateSboms(this.repository, repository, dists);
+            this.sboms = new GenerateSboms(this.repository, repository, dists, new File(tomee, "apache-tomee/src/main/vex/vex.json"));
         }
 
         Files.dir(project);
@@ -132,6 +133,7 @@ public class GenerateBoms {
         final List<Distribution> distributions = Stream.of(dists.listFiles())
                 .filter(file -> file.getName().endsWith(".zip"))
                 .filter(file -> file.getName().startsWith("apache-tomee-"))
+                .sorted(Comparator.comparing(File::getName)) // listFiles() order is not stable, keep SBOMs/VEX reproducible
                 .map(this::asDistribution)
                 .collect(Collectors.toList());
 
@@ -141,6 +143,7 @@ public class GenerateBoms {
         distributions.forEach(this::toApiBom);
         distributions.forEach(this::saveConfigs);
         distributions.forEach(sboms::write);
+        sboms.writeVex();
     }
 
     private void saveConfigs(final Distribution distribution) {
