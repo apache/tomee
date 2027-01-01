@@ -575,7 +575,7 @@
             </executions>
           </plugin>
 
-          <!-- before build-helper-maven-plugin, which attaches the generated SBOMs -->
+          <!-- before build-helper-maven-plugin, which attaches the generated SBOMs and the VEX document -->
           <plugin>
             <groupId>org.codehaus.mojo</groupId>
             <artifactId>exec-maven-plugin</artifactId>
@@ -667,6 +667,11 @@
                       <file>${project.build.directory}/apache-tomee-${project.version}-microprofile-cyclonedx.json</file>
                       <type>json</type>
                       <classifier>microprofile-cyclonedx</classifier>
+                    </artifact>
+                    <artifact>
+                      <file>${project.build.directory}/apache-tomee-${project.version}-vex.json</file>
+                      <type>json</type>
+                      <classifier>vex</classifier>
                     </artifact>
                   </artifacts>
                 </configuration>
@@ -844,7 +849,7 @@
             </executions>
           </plugin>
 
-          <!-- before build-helper-maven-plugin, which attaches the generated SBOMs -->
+          <!-- before build-helper-maven-plugin, which attaches the generated SBOMs and the VEX document -->
           <plugin>
             <groupId>org.codehaus.mojo</groupId>
             <artifactId>exec-maven-plugin</artifactId>
@@ -891,6 +896,11 @@
                       <file>${project.build.directory}/apache-tomee-${project.version}-plume-cyclonedx.json</file>
                       <type>json</type>
                       <classifier>plume-cyclonedx</classifier>
+                    </artifact>
+                    <artifact>
+                      <file>${project.build.directory}/apache-tomee-${project.version}-vex.json</file>
+                      <type>json</type>
+                      <classifier>vex</classifier>
                     </artifact>
                   </artifacts>
                 </configuration>
