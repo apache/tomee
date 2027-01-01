@@ -29,7 +29,7 @@ The table below details which specifications are available in each TomEE flavor.
 |https://jakarta.ee/specifications/activation/2.1/[Jakarta Activation^] 2.1||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/bean-validation/3.1/[Jakarta Validation^] 3.1||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/cdi/4.1/[Jakarta Contexts and Dependency Injection^] (CDI) 4.1||{y}|{y}|{y}|{y}
-|https://jakarta.ee/specifications/concurrency/3.1/[Jakarta Concurrency^] 3.1||||{y}|{y}
+|https://jakarta.ee/specifications/concurrency/3.1/[Jakarta Concurrency^] 3.1||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/data/1.0/[Jakarta Data^] 1.0||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/dependency-injection/2.0/[Jakarta Dependency Injection^] (@Inject) 2.0||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/enterprise-beans/4.0/[Jakarta Enterprise Beans^] (EJB) 4.0||{y}|{y}|{y}|{y}
@@ -37,7 +37,6 @@ The table below details which specifications are available in each TomEE flavor.
 |https://jakarta.ee/specifications/interceptors/2.2/[Jakarta Interceptors^] 2.2||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/jsonb/3.0/[Jakarta JSON Binding^] (JSON-B) 3.0||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/jsonp/2.1/[Jakarta JSON Processing^] (JSON-P) 2.1||{y}|{y}|{y}|{y}
-|https://jakarta.ee/specifications/managedbeans/2.0/[Jakarta Managed Beans^] 2.0||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/persistence/3.2/[Jakarta Persistence^] (JPA) 3.2||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/restful-ws/4.0/[Jakarta RESTful Web Services^] (JAX-RS) 4.0||{y}|{y}|{y}|{y}
 |https://jakarta.ee/specifications/security/4.0/[Jakarta Security^] (Enterprise Security) * 4.0||{y}|{y}|{y}|{y}
