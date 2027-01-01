@@ -44,6 +44,7 @@ import org.apache.webbeans.spi.BeanArchiveService;
 import org.apache.webbeans.xml.DefaultBeanArchiveInformation;
 
 import jakarta.decorator.Decorator;
+import jakarta.interceptor.Interceptor;
 import java.lang.annotation.Annotation;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -354,7 +355,7 @@ public class CdiScanner implements BdaScannerService {
     }
 
     // TODO: reusing our finder would be a good idea to avoid reflection we already did!
-    private boolean isBean(final Class clazz) {
+    boolean isBean(final Class<?> clazz) {
         try {
             for (final Annotation a : clazz.getAnnotations()) {
                 final Class<? extends Annotation> annotationType = a.annotationType();
@@ -362,7 +363,8 @@ public class CdiScanner implements BdaScannerService {
                 if (beanManager.isScope(annotationType)
                         || beanManager.isStereotype(annotationType)
                         || beanManager.isInterceptorBinding(annotationType)
-                        || Decorator.class == a.annotationType()) {
+                        || Interceptor.class == annotationType
+                        || Decorator.class == annotationType) {
                     return true;
                 }
             }
