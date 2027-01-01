@@ -64,6 +64,7 @@ public class GenerateBoms {
     private final File boms;
     private final File dists;
     private final Repository repository;
+    private final GenerateSboms sboms;
 
     public GenerateBoms() {
         /*
@@ -90,6 +91,7 @@ public class GenerateBoms {
             final File group = artifact.getParentFile();
             final File repository = group.getParentFile();
             this.repository = new Repository(repository);
+            this.sboms = new GenerateSboms(this.repository, repository, dists);
         }
 
         Files.dir(project);
@@ -116,6 +118,17 @@ public class GenerateBoms {
                     "Ensure the project has been built and the server zips exist prior to executing" +
                     " this generator.");
         }
+        // A stale distribution zip of another version left in target/ would be turned into an SBOM that overwrites
+        // the one attached to the current build. Fail fast instead; a clean build never trips this.
+        final String projectVersion = sboms.projectVersion();
+        for (final File zip : dists.listFiles()) {
+            if (zip.getName().startsWith("apache-tomee-") && zip.getName().endsWith(".zip")
+                    && !zip.getName().contains(projectVersion)) {
+                throw new IllegalStateException("Distribution " + zip.getName() + " does not contain the project"
+                        + " version " + projectVersion + "; a stale zip in target/ would attach the wrong SBOM."
+                        + " Run a clean build.");
+            }
+        }
         final List<Distribution> distributions = Stream.of(dists.listFiles())
                 .filter(file -> file.getName().endsWith(".zip"))
                 .filter(file -> file.getName().startsWith("apache-tomee-"))
@@ -127,6 +140,7 @@ public class GenerateBoms {
         distributions.forEach(this::toBom);
         distributions.forEach(this::toApiBom);
         distributions.forEach(this::saveConfigs);
+        distributions.forEach(sboms::write);
     }
 
     private void saveConfigs(final Distribution distribution) {
@@ -465,7 +479,8 @@ public class GenerateBoms {
          */
         public Artifact from(final File jar) {
             if (jar.getName().equals("commons-daemon.jar")) {
-                return new Artifact("commons-daemon", "commons-daemon", "1.1.0", null);
+                // Tomcat's copy has no version in the file name
+                return new Artifact("commons-daemon", "commons-daemon", readManifest(jar, "Implementation-Version"), null);
             }
 
             if (jar.getName().equals("tomcat-juli.jar")) {
@@ -553,7 +568,7 @@ public class GenerateBoms {
              * Tomcat downloads this directly from the eclipse website, hence the wrong version.
              * To actually determine the version we must look at the Jars manifest. */
             if (jar.getName().startsWith("ecj-")) {
-                String version = readBundleVersion(jar);
+                String version = readManifest(jar, "Bundle-Version");
                 Objects.requireNonNull(version, "ECJ version could not be read");
 
                 // e.g. Bundle-Version is 3.33.0.v20230218-1114 but version deployed to maven central is 3.33.0
@@ -614,9 +629,9 @@ public class GenerateBoms {
             throw new IllegalStateException(jar.getName());
         }
 
-        private String readBundleVersion(final File jar) {
+        private String readManifest(final File jar, final String attribute) {
             try (JarFile jarFile = new JarFile(jar)) {
-                return jarFile.getManifest().getMainAttributes().getValue("Bundle-Version");
+                return jarFile.getManifest().getMainAttributes().getValue(attribute);
             } catch (IOException e) {
                 return null;
             }
