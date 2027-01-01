@@ -89,7 +89,7 @@ class GenerateSboms {
             Map.entry("org.hsqldb:hsqldb", "BSD-3-Clause"),
             Map.entry("org.objectweb.howl:howl", "BSD-2-Clause"),
             Map.entry("org.apache.tomee:jakartaee-api", "Apache-2.0 AND EPL-2.0"), // repackaged Jakarta API classes and schemas, see its META-INF/NOTICE.md
-            Map.entry("org.apache.openjpa:openjpa", "Apache-2.0 AND CDDL-1.0"), // JPA schemas, see its META-INF/NOTICE
+            Map.entry("org.apache.openjpa:openjpa", "Apache-2.0 AND CDDL-1.0 AND EPL-1.0 AND EPL-2.0"), // JPA/Jakarta Persistence schemas, see its META-INF/LICENSE
             Map.entry("org.apache.tomee:openejb-jee", "Apache-2.0 AND CDDL-1.0"), // Java EE schemas, see its META-INF/NOTICE
             Map.entry("org.apache.myfaces.core:myfaces-impl", "Apache-2.0 AND CDDL-1.0")); // bundles Facelets, see its META-INF/licenses
 
