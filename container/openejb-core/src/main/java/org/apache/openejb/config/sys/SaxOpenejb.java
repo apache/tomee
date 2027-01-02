@@ -288,6 +288,8 @@ class SaxOpenejb extends StackHandler {
                     merge(openejb, importedOpenEJB);
                 } catch (final ParserConfigurationException | IOException e) {
                     throw new SAXException(e);
+                } finally {
+                    org.apache.openejb.loader.IO.close(is);
                 }
             }
         }
@@ -338,3 +340,4 @@ class SaxOpenejb extends StackHandler {
         }
     }
 }
+
